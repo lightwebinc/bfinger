@@ -140,11 +140,11 @@ The bcommon packages bfinger imports:
 ## Dependencies
 
 Exactly two direct dependencies, asserted by `make deps-check` in CI:
-`github.com/bsv-blockchain/go-sdk` at **v1.7.8** and
+`github.com/bsv-blockchain/go-sdk` at **v1.7.11** and
 `github.com/lightwebinc/bcommon` at a tag. The same check asserts that go.mod
 and go.sum are tidy, that no module is replaced, that bcommon's own direct
 requirements (from its go.mod, and from what its linked packages import) are
-exactly go-sdk, and that go-sdk resolves to exactly v1.7.8, since minimal
+exactly go-sdk, and that go-sdk resolves to exactly v1.7.11, since minimal
 version selection would otherwise let a bcommon tag move it.
 
 The pin is a security decision: below v1.5.0 the SDK sizes a slice from an

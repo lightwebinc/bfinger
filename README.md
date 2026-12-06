@@ -150,6 +150,6 @@ Report a vulnerability privately: [SECURITY.md](SECURITY.md).
 ## License
 
 Apache-2.0. go-sdk is Apache-2.0 from v1.7.5; bfinger builds on
-v1.7.8. The host modules run beside the overlay host's own `@bsv/sdk`, which is
+v1.7.11. The host modules run beside the overlay host's own `@bsv/sdk`, which is
 under the Open BSV License Version 6; `NOTICE` explains, and
 `LICENSE-THIRD-PARTY` carries every license text.
