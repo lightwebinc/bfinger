@@ -155,7 +155,10 @@ which a reader sees as `RECORD-PENDING`.
 
 The same module exists in Go, `module/` in this repository, written to
 bcommon's engine-neutral contract (`github.com/lightwebinc/bcommon/module`)
-for a Go overlay host that carries the adapter: `tm_finger` and `ls_finger`
+for a Go overlay host that carries the adapter
+([overlay-engine](https://github.com/lightwebinc/overlay-engine) compiles it in and mounts it
+when `OVERLAY_MODULES` names `finger`):
+`tm_finger` and `ls_finger`
 with the admissions, refusals, joins, kills, answers and metrics above, built
 from the Go core (the record codec and its rules, the tags and derivations,
 bcommon's canonical encodings). It takes no configuration; a host that mounts
