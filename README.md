@@ -119,8 +119,8 @@ reader at a time and anchored on chain), and the two overlay host modules
 (TypeScript, with their Go twin under `module/`) with a container image and
 a one-file host stack.
 
-Designed, not built yet: handle-certificate verification (BRC-52, built in
-borg, a sibling application; not yet adopted here), a messagebox for payment
+Designed, not built yet: handle-certificate verification (BRC-52: the check is
+in bcommon's `resolve` package; the reader does not call it yet), a messagebox for payment
 notices (bbox, a sibling application; `bfinger pay` writes its notice to a
 local file until it delivers over one), delegation and the named stores it
 writes, host-side charging for lookups, content only a payer can read
