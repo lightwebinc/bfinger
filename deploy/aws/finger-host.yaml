@@ -1,7 +1,7 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
-  One finger host on EC2 (arm64 by default): its own small VPC, an Elastic IP,
-  an optional DNS record, SSH from one address, and Docker with the compose
+  One finger host on EC2 (arm64 by default): its own small dual-stack VPC, an
+  Elastic IP and a fixed IPv6 address, optional DNS records (A and AAAA), SSH from one address, and Docker with the compose
   plugin. With ComposeUrl set it also starts the host stack (docs/self-host.md).
   Delete the stack to remove everything it made.
 
@@ -12,7 +12,7 @@ Parameters:
   HostedZoneId:
     Type: String
     Default: ""
-    Description: Route 53 zone to create the A record in. Leave empty to manage DNS yourself.
+    Description: Route 53 zone to create the A and AAAA records in. Leave empty to manage DNS yourself.
   SSHPublicKey:
     Type: String
     Default: ""
@@ -60,6 +60,10 @@ Resources:
       EnableDnsHostnames: true
       EnableDnsSupport: true
       Tags: [{ Key: Name, Value: !Ref AWS::StackName }]
+  # An Amazon-provided /56; the subnet takes its first /64.
+  VpcIpv6:
+    Type: AWS::EC2::VPCCidrBlock
+    Properties: { VpcId: !Ref Vpc, AmazonProvidedIpv6CidrBlock: true }
   Gateway:
     Type: AWS::EC2::InternetGateway
     Properties:
@@ -69,9 +73,11 @@ Resources:
     Properties: { VpcId: !Ref Vpc, InternetGatewayId: !Ref Gateway }
   Subnet:
     Type: AWS::EC2::Subnet
+    DependsOn: VpcIpv6
     Properties:
       VpcId: !Ref Vpc
       CidrBlock: 10.73.0.0/26
+      Ipv6CidrBlock: !Select [0, !Cidr [!Select [0, !GetAtt Vpc.Ipv6CidrBlocks], 1, 64]]
       AvailabilityZone: !Select [0, !GetAZs ""]
       Tags: [{ Key: Name, Value: !Ref AWS::StackName }]
   RouteTable:
@@ -83,6 +89,10 @@ Resources:
     Type: AWS::EC2::Route
     DependsOn: GatewayAttachment
     Properties: { RouteTableId: !Ref RouteTable, DestinationCidrBlock: 0.0.0.0/0, GatewayId: !Ref Gateway }
+  DefaultRouteIpv6:
+    Type: AWS::EC2::Route
+    DependsOn: GatewayAttachment
+    Properties: { RouteTableId: !Ref RouteTable, DestinationIpv6CidrBlock: "::/0", GatewayId: !Ref Gateway }
   SubnetRoutes:
     Type: AWS::EC2::SubnetRouteTableAssociation
     Properties: { SubnetId: !Ref Subnet, RouteTableId: !Ref RouteTable }
@@ -90,11 +100,13 @@ Resources:
   SecurityGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
-      GroupDescription: finger host, HTTP and HTTPS from anywhere, SSH from one address
+      GroupDescription: finger host, HTTP and HTTPS from anywhere (IPv4 and IPv6), SSH from one address
       VpcId: !Ref Vpc
       SecurityGroupIngress:
         - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0, Description: ACME and redirect }
         - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0, Description: lookups and submits }
+        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIpv6: "::/0", Description: ACME and redirect }
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIpv6: "::/0", Description: lookups and submits }
         - !If
           - HasSSH
           - { IpProtocol: tcp, FromPort: 22, ToPort: 22, CidrIp: !Ref SSHFrom, Description: operator SSH }
@@ -121,6 +133,19 @@ Resources:
     Type: AWS::IAM::InstanceProfile
     Properties: { Roles: [!Ref Role] }
 
+  # The interface carries a fixed IPv6 address, ::10 in the subnet's /64 (AWS
+  # writes a /64 as "prefix::/64"), so the AAAA record is known before the
+  # instance starts and survives a replacement of the instance.
+  Interface:
+    Type: AWS::EC2::NetworkInterface
+    Properties:
+      SubnetId: !Ref Subnet
+      GroupSet: [!Ref SecurityGroup]
+      EnablePrimaryIpv6: true
+      Ipv6Addresses:
+        - Ipv6Address: !Join ["", [!Select [0, !Split ["/", !Select [0, !GetAtt Subnet.Ipv6CidrBlocks]]], "10"]]
+      Tags: [{ Key: Name, Value: !Ref AWS::StackName }]
+
   LaunchTemplate:
     Type: AWS::EC2::LaunchTemplate
     Properties:
@@ -140,7 +165,7 @@ Resources:
       IamInstanceProfile: !Ref Profile
       LaunchTemplate: { LaunchTemplateId: !Ref LaunchTemplate, Version: !GetAtt LaunchTemplate.LatestVersionNumber }
       NetworkInterfaces:
-        - { DeviceIndex: "0", SubnetId: !Ref Subnet, GroupSet: [!Ref SecurityGroup], AssociatePublicIpAddress: false }
+        - { DeviceIndex: "0", NetworkInterfaceId: !Ref Interface }
       Tags: [{ Key: Name, Value: !Ref AWS::StackName }]
       UserData:
         Fn::Base64: !Sub |
@@ -183,8 +208,13 @@ Resources:
     DependsOn: GatewayAttachment
     Properties:
       Domain: vpc
-      InstanceId: !Ref Instance
       Tags: [{ Key: Name, Value: !Ref AWS::StackName }]
+  AddressAssociation:
+    Type: AWS::EC2::EIPAssociation
+    DependsOn: Instance
+    Properties:
+      AllocationId: !GetAtt Address.AllocationId
+      NetworkInterfaceId: !Ref Interface
 
   Record:
     Type: AWS::Route53::RecordSet
@@ -195,10 +225,24 @@ Resources:
       Type: A
       TTL: "300"
       ResourceRecords: [!Ref Address]
+  RecordIpv6:
+    Type: AWS::Route53::RecordSet
+    Condition: HasZone
+    Properties:
+      HostedZoneId: !Ref HostedZoneId
+      Name: !Ref HostName
+      Type: AAAA
+      TTL: "300"
+      ResourceRecords: [!GetAtt Interface.PrimaryIpv6Address]
 
 Outputs:
   PublicIp:
     Value: !Ref Address
+  PublicIpv6:
+    Value: !GetAtt Interface.PrimaryIpv6Address
+  SecurityGroupId:
+    Description: For rules a deployment adds beside this stack (another service on the host).
+    Value: !Ref SecurityGroup
   InstanceId:
     Value: !Ref Instance
   HostName:
