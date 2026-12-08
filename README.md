@@ -107,6 +107,7 @@ worked example in the pattern paper
 | Know who learns what from a lookup or a publication | [docs/privacy.md](docs/privacy.md) |
 | Implement a compatible reader or host | [docs/committed-record.md](docs/committed-record.md) (the specification), [docs/known-keys.md](docs/known-keys.md), [docs/host-selection.md](docs/host-selection.md) |
 | Find your way around the code | [docs/internals.md](docs/internals.md), [docs/owner-flow.md](docs/owner-flow.md) |
+| See what changed, release by release | [CHANGELOG.md](CHANGELOG.md) |
 
 ## Status
 
@@ -115,9 +116,10 @@ Built and working end to end: the reader (lookups, `verify`, `-watch`,
 `rotate`, `retire`, `kill`, `pay`, `receive`, `publish -resume`, `doctor`,
 `domain-docs`, `serve-wallet`, `grant`, `deliver`, `open`, `inbox`),
 sub-stores, private stores (a salted root, sealed content, granted to one
-reader at a time and anchored on chain), and the two overlay host modules
-(TypeScript, with their Go twin under `module/`) with a container image and
-a one-file host stack.
+reader at a time and anchored on chain), and the host: the Go module under
+`module/`, mounted by overlay-engine. The two TypeScript host modules under
+`host/` are frozen; the `finger-host` image and the one-file host stack
+(`deploy/compose.yaml`) run them.
 
 Designed, not built yet: handle-certificate verification (BRC-52: the check is
 in bcommon's `resolve` package; the reader does not call it yet), a messagebox for payment
