@@ -193,8 +193,20 @@ func readStores(ctx context.Context, g *global, hs *hostset.Client, base string,
 	// budgeted rather than trusted: a reader follows every store of an
 	// address it may not have decided to trust yet. The commitment cache
 	// makes refs that name one head cost one fetch, and the byte budget
-	// bounds the run whatever the record says.
-	spent := 0
+	// bounds the run whatever the record says. A run held to less than
+	// the whole budget starts with the difference already spent.
+	limit := maxStoreBytesPerRun
+	if g.storeLimit > 0 && g.storeLimit < limit {
+		limit = g.storeLimit
+	}
+	if g.storeShared != nil && *g.storeShared < limit {
+		limit = max(*g.storeShared, 0)
+	}
+	start := maxStoreBytesPerRun - limit
+	spent := start
+	if g.storeShared != nil {
+		defer func() { *g.storeShared -= spent - start }()
+	}
 	type cacheKey struct {
 		under string
 		c     [32]byte

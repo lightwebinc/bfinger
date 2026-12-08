@@ -671,7 +671,8 @@ bfinger link remove site bweb:example.com -yes
 
 A link is a relation (a word of yours, of `a-z`, `0-9` and `-`), the
 application, and the unit as that application names it; for `bfinger` the
-unit is an identity key. `add` and `remove` publish an update, as `status`
+unit is an identity key. A relation that begins with a hyphen goes after
+`--` (`bfinger link add -yes -- -x bweb:example.com`). `add` and `remove` publish an update, as `status`
 does, take its flags, and send nothing without `-yes`; `list` reads this
 home and sends nothing. The links are one public store named `links`,
 replaced whole on each change (one funding output a change, plus the
@@ -682,7 +683,8 @@ A reader counts a link only when it is two-sided: the unit's own record names
 your identity key back. `bfinger <address> -l` prints one `link` line each,
 ending `two-sided`, `one-sided` or `unchecked`, and `-json` carries the same
 in `links[]`. Links to another bfinger identity are checked, at the host your
-record was read from, up to 16 a lookup; a link into another application
+record was read from, up to 16 a lookup and for 30 seconds in all, and the
+rest read `unchecked`; a link into another application
 reads `unchecked` here, because this tool does not read that application's
 records. After a rotation, publish your links again from the other side: a
 link names a key. A `links` store written with `-store links=...` must follow

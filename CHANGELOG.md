@@ -7,6 +7,19 @@ until 1.0, a minor release may change the configuration.
 
 ### Fixed
 
+- A link check fetches a linked record's `links` store only as far as a
+  store within the grammar reaches, the checks of one lookup share one
+  fetch budget (about 660 kB) and 30 seconds, and what is left unasked
+  reads `unchecked`. A check could fetch 16 MiB of a record a link chose,
+  sixteen times a lookup.
+- A private store named `links`, opened with `-open`, is no longer read as
+  links: links are a public store.
+- `docs/committed-record.md` said a `bfinger` unit is 66 lowercase hex
+  characters; it is a compressed public key, beginning `02` or `03`, as
+  0.10.0 reads and writes it. The text is corrected; the format did not
+  change.
+- `link add` and `link remove` say how to give a relation that begins with
+  a hyphen (after `--`).
 - `tools/walletd`: the wallet answers `getHeight` and `getHeaderForHeight`
   on the wire. It was built without the services its storage had, and
   refused both.

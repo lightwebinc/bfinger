@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/bsv-blockchain/go-sdk/transaction"
 
@@ -31,6 +32,17 @@ const (
 // record is an instruction to fetch, and each check is a lookup of its own.
 const maxLinkChecks = 16
 
+// What the checks of one lookup may cost beyond their count. A linked
+// record is one a link chose, and a link is anybody's to write, so its
+// `links` store is fetched only as far as a store within the grammar can
+// reach: the content, and as much again for the carriers it travels in.
+// The checks of a lookup draw on one budget and one clock between them.
+const (
+	linkCheckBytes  = 2 * links.MaxContent
+	linkChecksBytes = 4 * linkCheckBytes
+	linkChecksTime  = 30 * time.Second
+)
+
 // linkResult is one link as the reader saw it.
 type linkResult struct {
 	links.Link
@@ -53,6 +65,8 @@ type fingerBacker struct {
 	g      *global
 	base   string
 	stderr *os.File
+	// left is what the checks of this lookup may still fetch.
+	left *int
 }
 
 func (b fingerBacker) Backs(ctx context.Context, unit, identityKeyHex string) (bool, string, error) {
@@ -60,6 +74,7 @@ func (b fingerBacker) Backs(ctx context.Context, unit, identityKeyHex string) (b
 	g.cfg.Host = b.base
 	g.storesOnly = links.Store
 	g.openKeys = nil
+	g.storeLimit, g.storeShared = linkCheckBytes, b.left
 	lr, err := resolveAndVerify(ctx, &g, unit, b.stderr)
 	if err != nil {
 		return false, "", err
@@ -96,6 +111,12 @@ func storedLinks(lr *lookupResult) ([]links.Link, string) {
 		if st.Name != links.Store {
 			continue
 		}
+		// Links are shown, so the store is public: a private store of
+		// that name, opened with a key the reader was handed, is that
+		// store's own content and no link.
+		if st.Private {
+			return nil, "its links store is private"
+		}
 		if !st.Code.OK() {
 			return nil, fmt.Sprintf("its links store is %s", st.Code)
 		}
@@ -121,7 +142,13 @@ func readLinks(ctx context.Context, g *global, lr *lookupResult, check bool, std
 		return
 	}
 	set, _ := storedLinks(lr)
-	backers := map[string]backer{links.MemberBfinger: fingerBacker{g: g, base: lr.base, stderr: stderr}}
+	left := linkChecksBytes
+	backers := map[string]backer{links.MemberBfinger: fingerBacker{g: g, base: lr.base, stderr: stderr, left: &left}}
+	if check {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, linkChecksTime)
+		defer cancel()
+	}
 	asked := 0
 	for _, l := range set {
 		res := linkResult{Link: l, State: linkUnchecked}
@@ -135,10 +162,14 @@ func readLinks(ctx context.Context, g *global, lr *lookupResult, check bool, std
 			res.State, res.Reason = linkOneSided, "a link to itself"
 		case asked >= maxLinkChecks:
 			res.Reason = fmt.Sprintf("more than %d links to check", maxLinkChecks)
+		case ctx.Err() != nil:
+			res.Reason = fmt.Sprintf("the checks of this lookup took more than %s", linkChecksTime)
 		default:
 			asked++
 			ok, reason, err := b.Backs(ctx, l.Unit, lr.Identity)
 			switch {
+			case err != nil && ctx.Err() != nil:
+				res.Reason = fmt.Sprintf("the checks of this lookup took more than %s", linkChecksTime)
 			case err != nil:
 				res.Reason = err.Error()
 			case ok:
@@ -203,7 +234,9 @@ bfinger), and the unit as that application names it. For bfinger the unit is
 an identity key. A reader counts a link only when the unit names this
 identity back.
 
-add and remove publish an update, as status does, and take its flags.`
+add and remove publish an update, as status does, and take its flags. A
+relation that begins with a hyphen goes after "--":
+bfinger link add -yes -- -x bweb:example.com`
 
 // cmdLink lists, adds or removes the links this identity shows. The links
 // are one public store named links, replaced whole on each change; with

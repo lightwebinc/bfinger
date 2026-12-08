@@ -464,8 +464,8 @@ A content has 1 to 256 links, in ascending byte order of their lines, no
 line twice, and no line end after the last, so one set of links has exactly
 one content. A reader refuses any other content whole (`REFUSED-DECODE` on
 the store; the record is unaffected), and a record with no links carries no
-`links` store. For the member `bfinger` the unit is an identity key, 66
-lowercase hex characters. Any other member's unit is that application's to
+`links` store. For the member `bfinger` the unit is an identity key: a
+compressed public key, 66 lowercase hex characters beginning `02` or `03`. Any other member's unit is that application's to
 define; this document reserves no member names beyond `bfinger`.
 
 Test vector: three links, given in any order,
@@ -495,6 +495,9 @@ names this identity key back. For the member `bfinger`, "names back" is: the
 linked identity's record, verified as any record is at the host this record
 was read from, carries a `links` store with a link whose member is `bfinger`
 and whose unit is this identity key, under any relation, and that record is neither a rotation nor a retirement.
+A reader bounds what a link can make it do: a linked record's `links` store
+is fetched only as far as a content within the grammar reaches (82,687
+bytes at most), and a larger store of that name reads as no links.
 For every other
 member the rule is that application's, and a reader that does not read its
 records reports the link `unchecked`, never proven. A link names an identity
@@ -740,7 +743,8 @@ Frozen by the first `links` store published:
 - the store name `links`; the line grammar of §5 and its bounds (32, 32,
   256 bytes; 256 links); that the content is sorted, without repeats and
   without a final line end, and that any other content is refused whole;
-- the member name `bfinger`, its unit (an identity key, lowercase hex), and
+- the member name `bfinger`, its unit (an identity key: a compressed
+  public key, 66 lowercase hex characters beginning `02` or `03`), and
   what "names back" means for it.
 
 Frozen by the lookup service (§14):
