@@ -5,6 +5,8 @@ until 1.0, a minor release may change the configuration.
 
 ## Unreleased
 
+## 0.10.0 - 2026-12-08
+
 ### Added
 
 - The `links` store: `bfinger link add|remove|list` shows units of other
