@@ -5,6 +5,12 @@ until 1.0, a minor release may change the configuration.
 
 ## Unreleased
 
+### Fixed
+
+- `tools/walletd`: the wallet answers `getHeight` and `getHeaderForHeight`
+  on the wire. It was built without the services its storage had, and
+  refused both.
+
 ## 0.10.0 - 2026-12-08
 
 ### Added

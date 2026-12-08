@@ -125,9 +125,11 @@ func run(dir, listen, network, arcade, chaintracks string) error {
 		store.Stop(stop)
 	}()
 
+	// The wallet takes the services its storage has: without them it
+	// cannot answer getHeight or getHeaderForHeight.
 	w, err := wallet.NewWithStorageFactory(chain, keyHex, func(sdk.Interface) (wdk.WalletStorageProvider, func(), error) {
 		return store, func() {}, nil
-	})
+	}, wallet.WithServices(svc))
 	if err != nil {
 		return fmt.Errorf("wallet: %w", err)
 	}
