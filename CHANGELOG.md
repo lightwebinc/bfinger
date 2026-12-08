@@ -1,0 +1,48 @@
+# Changelog
+
+All notable changes. Versions follow [semantic versioning](https://semver.org);
+until 1.0, a minor release may change the configuration.
+
+## Unreleased
+
+## 0.9.4 - 2026-12-07
+
+### Added
+
+- The AWS template (`deploy/aws`) builds a dual-stack host: a fixed IPv6
+  address beside the Elastic IP, optional Route 53 A and AAAA records, and
+  the outputs `PublicIpv6` and `SecurityGroupId`.
+
+### Changed
+
+- Documentation: the host pages lead with the Go module on overlay-engine,
+  mounted when `OVERLAY_MODULES` names `finger`.
+
+## 0.9.3 - 2026-12-06
+
+### Changed
+
+- go-sdk v1.7.11 (was v1.7.8).
+
+## 0.9.2 - 2026-11-25
+
+### Changed
+
+- The images are rebuilt on newer base images. No change to the command,
+  the record or the host modules.
+
+## 0.9.1 - 2026-11-24
+
+### Changed
+
+- go-sdk v1.7.8 (was v1.7.5), bcommon v0.40.0 (was v0.37.0).
+
+## 0.9.0 - 2026-11-22
+
+### Changed
+
+- The TypeScript host modules move to `@bsv/sdk` 4.1.2 (was 2.7.1).
+- bcommon v0.37.0 (was v0.35.1), in the Go module and as the vendored
+  TypeScript package.
+
+Older versions: [Releases](https://github.com/lightwebinc/bfinger/releases).
