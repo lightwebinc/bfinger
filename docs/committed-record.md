@@ -494,7 +494,8 @@ reader treats a link as shown, and as proven only when the unit's own record
 names this identity key back. For the member `bfinger`, "names back" is: the
 linked identity's record, verified as any record is at the host this record
 was read from, carries a `links` store with a link whose member is `bfinger`
-and whose unit is this identity key, under any relation. For every other
+and whose unit is this identity key, under any relation, and that record is neither a rotation nor a retirement.
+For every other
 member the rule is that application's, and a reader that does not read its
 records reports the link `unchecked`, never proven. A link names an identity
 key, so a rotation on either side makes the link one-sided until both are

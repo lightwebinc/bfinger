@@ -67,6 +67,11 @@ func (b fingerBacker) Backs(ctx context.Context, unit, identityKeyHex string) (b
 	if !lr.Code.OK() {
 		return false, fmt.Sprintf("its record is %s", lr.Code), nil
 	}
+	// A record that hands the identity on, or ends it, no longer speaks
+	// for it: the links it carried forward were its past.
+	if lr.Kind == kindName(record.KindRotate) || lr.Kind == kindName(record.KindRetire) {
+		return false, "its identity has " + lr.Kind + "d", nil
+	}
 	set, reason := storedLinks(lr)
 	if reason != "" {
 		return false, reason, nil

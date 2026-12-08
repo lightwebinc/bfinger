@@ -95,6 +95,18 @@ func TestLinksAreTwoSidedOnlyWhenNamedBack(t *testing.T) {
 	if a.stdout != "knows bfinger:"+keyB+"\n" {
 		t.Fatalf("list after a remove:\n%s", a.stdout)
 	}
+	// An identity that has ended no longer names anyone back, whatever its
+	// last record carries.
+	b.must("link", "add", "friend", "bfinger:"+keyA, "-yes")
+	if _, lr = a.lookupJSON(); linkNamed(lr, "knows bfinger:"+keyB).State != linkTwoSided {
+		t.Fatalf("named back again: %+v", lr.Links)
+	}
+	b.must("retire", "-confirm", "RETIRE", "-yes")
+	_, lr = a.lookupJSON()
+	if l := linkNamed(lr, "knows bfinger:"+keyB); l == nil || l.State != linkOneSided || l.Reason == "" {
+		t.Fatalf("a link to a retired identity: %+v", l)
+	}
+
 	// The record's other content is untouched by a link change.
 	_, lr = a.lookupJSON()
 	if lr.Body["status"] != "one" {

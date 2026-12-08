@@ -191,8 +191,8 @@ and 512 columns, a cut value ending in `[truncated]`.
 `-l` adds the full key, `fp`, `token`, `carrier`, `previous`, `window` (a zero
 bound reads `unbounded`; the line is dropped when both are zero), a
 `store <name> carrier <txid>` or `store <name> manifest <txid>, N member(s)`
-line per store, a `ref` line per reference, and `host` with every host that
-agreed.
+line per store, a `link` line per link with whether it is two-sided, a `ref`
+line per reference, and `host` with every host that agreed.
 
 ### Other shapes of the same answer
 
