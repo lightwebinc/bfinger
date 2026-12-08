@@ -5,6 +5,17 @@ until 1.0, a minor release may change the configuration.
 
 ## Unreleased
 
+### Added
+
+- The `links` store: `bfinger link add|remove|list` shows units of other
+  applications (a site, an office, another identity) under an identity, one
+  line a link, in one public store. A reader prints each link `two-sided`,
+  `one-sided` or `unchecked` (`-l`, and `links[]` in `-json`): a link counts
+  only when the unit's own record names the identity back, which this tool
+  checks between bfinger identities. The grammar and a test vector are in
+  `docs/committed-record.md` section 5; the package `links` holds it and
+  imports the standard library only. No host change.
+
 ## 0.9.4 - 2026-12-07
 
 ### Added

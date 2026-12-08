@@ -141,7 +141,10 @@ type lookupResult struct {
 	Refs      []map[string]any `json:"refs,omitempty"`
 	// Stores is every linked sub-store, read and verified after the record
 	// itself; one that failed keeps its code and reason and no body.
-	Stores   []storeResult       `json:"stores,omitempty"`
+	Stores []storeResult `json:"stores,omitempty"`
+	// Links is the content of a verified `links` store, a line each, with
+	// whether the unit names this identity back.
+	Links    []linkResult        `json:"links,omitempty"`
 	Steps    []verify.Step       `json:"steps,omitempty"`
 	Resolved *resolve.Handle     `json:"-"`
 	res      *verify.Result      `json:"-"`
@@ -149,7 +152,10 @@ type lookupResult struct {
 	trace    []string            `json:"-"`
 	pin      knownkeys.Record    `json:"-"`
 	pinOK    bool                `json:"-"`
-	recs     []knownkeys.Record  `json:"-"`
+	// base is the host the record was read from, where a link to another
+	// identity is checked.
+	base string             `json:"-"`
+	recs []knownkeys.Record `json:"-"`
 }
 
 // storeResult is one sub-store as the reader saw it.
@@ -609,6 +615,7 @@ func resolveAndVerify(ctx context.Context, g *global, acctArg string, stderr *os
 	}
 	lr.Host = answers[0].Host.Addr
 	lr.Hosts = agreeing
+	lr.base = base
 
 	// 5. The pin.
 	recs, err := knownkeys.Load(g.cfg.KnownKeys)
@@ -667,8 +674,17 @@ func resolveAndVerify(ctx context.Context, g *global, acctArg string, stderr *os
 		}
 		// 7. The stores, only once the record they hang off verified: a
 		// ref out of a refused record anchors nothing.
-		if res.Code.OK() && len(res.Record.Refs) > 0 {
-			lr.Stores = readStores(ctx, g, hs, base, keyBytes, res.Identity, res.Record.Refs, tracker)
+		refs := res.Record.Refs
+		if g.storesOnly != "" {
+			refs = nil
+			for _, ref := range res.Record.Refs {
+				if ref.Name == g.storesOnly {
+					refs = append(refs, ref)
+				}
+			}
+		}
+		if res.Code.OK() && len(refs) > 0 {
+			lr.Stores = readStores(ctx, g, hs, base, keyBytes, res.Identity, refs, tracker)
 		}
 	}
 	if res.Carrier != nil {
@@ -857,6 +873,7 @@ func cmdLookup(ctx context.Context, g *global, args []string, stdout, stderr *os
 	if err := applyPin(g, lr, rf, stdout, stderr); err != nil {
 		return err
 	}
+	readLinks(ctx, g, lr, true, stderr)
 	return report(g, lr, rf, false, stdout, stderr)
 }
 
@@ -874,6 +891,10 @@ func watch(ctx context.Context, g *global, acct string, rf *readerFlags, stdout,
 			if err := applyPin(g, lr, rf, stdout, stderr); err != nil {
 				return err
 			}
+			// A poll reads the links and asks no one about them: a
+			// watch must not turn into a lookup of every identity a
+			// record names, every interval.
+			readLinks(ctx, g, lr, false, stderr)
 			key := fmt.Sprintf("%s %s %d %s", lr.Code, lr.Identity, lr.Seq, lr.Carrier)
 			if key != last {
 				fmt.Fprintf(stdout, "%s\n", time.Now().UTC().Format(time.RFC3339))
@@ -908,6 +929,7 @@ func cmdVerify(ctx context.Context, g *global, args []string, stdout, stderr *os
 	if err := applyPin(g, lr, rf, stdout, stderr); err != nil {
 		return err
 	}
+	readLinks(ctx, g, lr, true, stderr)
 	return report(g, lr, rf, true, stdout, stderr)
 }
 
@@ -1042,6 +1064,13 @@ func printHuman(w *os.File, lr *lookupResult, long bool, o renderOpts) {
 			case st.Carrier != "":
 				fmt.Fprintf(w, "  %-10s %s carrier %s\n", "store", safeLabel(st.Name), st.Carrier)
 			}
+		}
+		for _, l := range lr.Links {
+			line := fmt.Sprintf("  %-10s %s %s", "link", safeLabel(l.String()), l.State)
+			if l.Reason != "" {
+				line += " (" + safeLabel(l.Reason) + ")"
+			}
+			fmt.Fprintln(w, line)
 		}
 		for _, r := range lr.Refs {
 			fmt.Fprintf(w, "  %-10s %s root %v count %v\n", "ref", safeLabel(fmt.Sprint(r["name"])), r["root"], r["count"])

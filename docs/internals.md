@@ -71,6 +71,7 @@ internal/
   protocol/         bfinger's formats: record, token, carrier, mint, private
   reader/           lookup questions, the reader's algorithm, the pin file
   publisher/        the publisher's state and its wallet profile
+links/              the grammar of a `links` store; standard library only, importable
 module/             tm_finger and ls_finger in Go, to bcommon's module contract, for a Go overlay host
 host/               tm_finger and ls_finger in TypeScript, and the finger-host image
 deploy/             the self-host compose file, and the AWS CloudFormation stack
@@ -83,7 +84,9 @@ tools/walletd/      a toolbox BRC-100 wallet on the wire, for wallet = wire (its
 ```
 
 Nothing under `internal/` is importable: an implementer is better served by
-the specification and the shared vector. The generic half is the public
+the specification and the shared vector. `links/` is the exception to the
+rule that only `module/` is imported from outside: another application reads
+and writes a `links` content with it and takes on nothing else. The generic half is the public
 library bcommon (only go-sdk and the standard library below it, tested in its
 own repository); bfinger keeps its record, token, wallet profile, pin file
 path, questions, reader algorithm and publisher state. The host modules use
