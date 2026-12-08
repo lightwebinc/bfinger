@@ -271,6 +271,7 @@ $ bfinger -json alice@example.com
 | `body` | the record has fields | byte strings as hex; maps and arrays recurse |
 | `refs` | the record commits to sub-stores | per store: `count`, `head` when linked, `name`, `root` |
 | `stores` | the record links stores | per store as read: `name`, its own `code` (a failed store does not fail the record; `UNSUPPORTED` means this build lacks the feature), `reason`, `count`, `carrierTxid` for one member or `manifestTxid` and `memberTxids`, `body` |
+| `links` | a `links` store verified | per link: `rel`, `member`, `unit`, `state` (`two-sided`, `one-sided` or `unchecked`), `reason` when not two-sided |
 | `steps` | verification ran | the trace of example 6, one `{"Name", "OK", "Detail"}` per step (capitalized, unlike every other field) |
 
 A `REFUSED-FORK` is decided before verification: only `acct`, `code`,
@@ -756,6 +757,31 @@ https://messagebox.example.com` writes each waiting delivery under
 `~/.bfinger/deliveries/` (`delivery from 032465…ab1c written to ...; open it
 with bfinger open`), or prints `no deliveries waiting`. A box that asks for
 payment is refused.
+
+### Links: `link add`, `link remove`, `link list`
+
+```console
+$ bfinger link add site bweb:example.com -yes
+store "links": carrier 7777777777777777777777777777777777777777777777777777777777777777 (251 bytes), funding output 3
+       ... the record's lines
+$ bfinger link add knows bfinger:02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 -yes
+$ bfinger link list
+knows bfinger:02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5
+site bweb:example.com
+$ bfinger alice@example.com -l
+       ... the record's lines
+  link       knows bfinger:02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5 one-sided (its record carries no links)
+  link       site bweb:example.com unchecked (this tool does not read bweb records)
+```
+
+The second link reads `two-sided` once that identity publishes a link whose
+unit is alice's identity key. Refusals:
+
+```
+bfinger: already shown: site bweb:example.com
+bfinger: not shown: site bweb:example.org
+bfinger: links: a relation is of a-z, 0-9 and -
+```
 
 ## 22. `rotate`, and the transition that completes it
 

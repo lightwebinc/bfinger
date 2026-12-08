@@ -19,6 +19,8 @@ it, so write it like a bulletin board entry.
 | Anyone who knows your identity key | every token you have minted, and when | the record, unless they also ask a host | the derivation is fixed, not fresh per transition ([below](#the-chain)) |
 | Every host carrying the topic | the whole record, and every carrier and funding tree | the withheld witness | a host can match an unlinked sub-store root ([below](#sub-stores)) |
 | The host you look up at | which identity you asked about, and your network address | who you are | ask several hosts and each learns the same |
+| Everyone who reads your record | your links, all of them together: each unit of another application you chose to show under this identity | anything you did not link | a link ties the unit to this identity for every reader, for as long as any copy of the record is kept ([below](#links)) |
+| The host you look up at, when the record has links | that you then asked about each linked bfinger identity, up to 16 a lookup | whether you care about any of them: the tool asks about all | `-watch` asks about none |
 | Your header source | the block heights of the proofs you check, and your network address | the identity, the name, the host | |
 | The subject's domain | that somebody resolved this name, and from what address | anything after resolution | address by identity key to skip it ([below](#reading)) |
 | Anybody watching a BRC-29 payment on the chain | an ordinary output | the payee's name, identity key or token chain | the notice, if intercepted, links them |
@@ -51,6 +53,21 @@ each a double spend, and conforming hosts drop the records.
 un-copy what somebody already fetched. The difference is between "no longer
 served" and "in every archive of the chain for ever", which is large, and is
 not erasure.
+
+## Links
+
+A link (`bfinger link add`) is public by purpose: it is how one identity
+shows a site, an office or another identity as its own or as known to it.
+The `links` store is an ordinary public store, so every host carries it and
+every reader of the record reads all of it.
+
+**Limit.** Links are the one place where this system ties units of different
+applications together in public. Two units under two unrelated keys become
+one publisher's the moment one record links both, and a later `link remove`
+stops honest hosts serving the old store without un-copying it. Link only
+what you mean to be seen together, and keep units you do not want tied to a
+name out of it. A two-sided link says more than a one-sided one: the other
+side agreed to be shown.
 
 ## The record
 

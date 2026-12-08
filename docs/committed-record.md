@@ -446,11 +446,65 @@ A store is replaced by publishing new members and a new entry; the old carriers
 stay on the plane, unreferenced. A kill retracts a store's carriers with the
 identity.
 
-**Planned stores (not built).** Store names are the publisher's choice. Three
+**The `links` store.** A record shows units of other applications (a site,
+an office, another identity) in one public store named `links`. It is an
+ordinary store: its content is text, carried as any store's is, so a host
+and an older reader need nothing new, and the whole set costs one carrier
+while it fits one sub-record. The content is one line a link:
+
+```text
+content = link *( LF link )
+link    = rel SP member ":" unit
+rel     = 1*32( %x61-7A / DIGIT / "-" )   ; the relation, the publisher's word
+member  = 1*32( %x61-7A / DIGIT / "-" )   ; the application the unit is in
+unit    = 1*256( %x21-7E )                ; the unit, as that application names it
+```
+
+A content has 1 to 256 links, in ascending byte order of their lines, no
+line twice, and no line end after the last, so one set of links has exactly
+one content. A reader refuses any other content whole (`REFUSED-DECODE` on
+the store; the record is unaffected), and a record with no links carries no
+`links` store. For the member `bfinger` the unit is an identity key, 66
+lowercase hex characters. Any other member's unit is that application's to
+define; this document reserves no member names beyond `bfinger`.
+
+Test vector: three links, given in any order,
+
+```text
+site bweb:example.com
+knows bfinger:0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798
+contact bbox:02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5
+```
+
+have the 182-byte content
+
+```text
+contact bbox:02c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5
+knows bfinger:0279be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798
+site bweb:example.com
+```
+
+with no line end after `example.com`, whose SHA-256 is
+`68ac95f6f601f099ba4ff85135c494d79770ca3428711cf22f58cc61fc8973d5`
+(`links/links_test.go` pins it).
+
+**A link counts when it is two-sided.** A link is the publisher's own
+statement: anyone can write a line naming a site that is not theirs. A
+reader treats a link as shown, and as proven only when the unit's own record
+names this identity key back. For the member `bfinger`, "names back" is: the
+linked identity's record, verified as any record is at the host this record
+was read from, carries a `links` store with a link whose member is `bfinger`
+and whose unit is this identity key, under any relation, and that record is neither a rotation nor a retirement.
+For every other
+member the rule is that application's, and a reader that does not read its
+records reports the link `unchecked`, never proven. A link names an identity
+key, so a rotation on either side makes the link one-sided until both are
+published again under the new keys. An organization certifying a link in
+place of the unit's own record is designed and not built.
+
+**Planned stores (not built).** Store names are the publisher's choice. Two
 conventions are designed:
 
-- `links`: members `{rel, href}`, keeping the primary record small on a metered
-  plane (BRC-174 §3.3: reference what changes often).
 - `grants`: `{delegateKey, scope, notAfter}`. **Delegation lives here, not in
   the record.** A delegate publishes its own chain (its own tokens and carriers,
   under its own key) whose records carry `principal = identityKey`, the grant,
@@ -681,6 +735,14 @@ Frozen by the first private store handed out:
   (members from 0, the manifest at `count`); the inner map's keys `body`,
   `originator` and `sig`; the originator derivation and digest.
 
+Frozen by the first `links` store published:
+
+- the store name `links`; the line grammar of §5 and its bounds (32, 32,
+  256 bytes; 256 links); that the content is sorted, without repeats and
+  without a final line end, and that any other content is refused whole;
+- the member name `bfinger`, its unit (an identity key, lowercase hex), and
+  what "names back" means for it.
+
 Frozen by the lookup service (§14):
 
 - the classes `{identityKey}` and `{identityKey, pending}` are free on every
@@ -856,7 +918,8 @@ condition. It is not built here:
   delegation to be verifiable by a third party (BRC-369 section 5.2.4 forbids
   releasing one key to a broadcast counterparty, and section 10 says not to key
   what must stay readable). `media` holds locators for bytes published in the
-  clear. That leaves `links`, the least valuable store.
+  clear. That leaves `links`, the least valuable store, which is public by
+  purpose.
 - **A declaration is not a mechanism.** A field saying "this store is sealed"
   is checkable only against bytes the record does not bind; it is worth adding
   only with the mechanism that makes it checkable.

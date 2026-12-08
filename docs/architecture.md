@@ -297,7 +297,7 @@ own.
 | BRC-178 | Lookup data as a commodity | the argument for the free base answer | Argument used; no market host source |
 | BRC-180 | One base URL per service at a domain | `bcommon/resolve/`, `bcommon/hostset/` | Implemented |
 | BRC-190 | What a gate is | the monetization section of the specification | A constraint only |
-| BRC-220 | Batched merkle root shape | `bcommon/commit/`, roots rebuilt by `bcommon/store/` | Implemented; grants, links and media stores are seams |
+| BRC-220 | Batched merkle root shape | `bcommon/commit/`, roots rebuilt by `bcommon/store/` | Implemented; the `links` store is built (`links/`), grants and media stores are seams |
 | BRC-369 | Keyed content, conditional key release | the only sound source of a restriction | Out of scope ([committed-record.md](committed-record.md) section 14.5) |
 | RFC 1123, RFC 7033 | Address shape; HTTPS only for resolution | `bcommon/resolve/acct.go`, `bcommon/resolve/resolve.go` | Implemented |
 | RFC 3339 | Pin store timestamps | `bcommon/knownkeys/` | Implemented |
@@ -315,8 +315,9 @@ Designed, not built: BRC-52 handle certificates (until
 the domain controls it; the check is in bcommon's `resolve` package, and
 the reader does not call it yet); a messagebox for payment notices
 (bbox, a sibling application; `pay` writes its notice to a local file until it
-delivers over one); delegation and the `grants`, `links` and `media` stores
-(stores themselves are built); hooks on a verified change; [host-side
+delivers over one); delegation and the `grants` and `media` stores
+(stores themselves, and the `links` store, are built; a link is checked
+two-sided only between bfinger identities); hooks on a verified change; [host-side
 charging](#host-side-charging-a-seam); and a reader-side spend check (SPV
 cannot show an output is unspent, so a reader that trusts no host would need a
 UTXO index).

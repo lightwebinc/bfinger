@@ -17,8 +17,8 @@ host admits and joins, and money moves. The rules are in
 | **w**, **wc** | the witness, a secret the owner keeps, and `wc = SHA-256(w)`, which the record publishes |
 
 **SEAM** marks what is designed and not built: the BRC-52 handle certificate
-check, a messagebox for payment notices, delegation, the `grants` / `links` /
-`media` sub-stores, hooks, host-side charging, and a reader-side spend check.
+check, a messagebox for payment notices, delegation, the `grants` / `media`
+sub-stores, hooks, host-side charging, and a reader-side spend check.
 Keys, txids, addresses and host names below are illustrative.
 
 ## Reading

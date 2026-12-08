@@ -191,8 +191,8 @@ and 512 columns, a cut value ending in `[truncated]`.
 `-l` adds the full key, `fp`, `token`, `carrier`, `previous`, `window` (a zero
 bound reads `unbounded`; the line is dropped when both are zero), a
 `store <name> carrier <txid>` or `store <name> manifest <txid>, N member(s)`
-line per store, a `ref` line per reference, and `host` with every host that
-agreed.
+line per store, a `link` line per link with whether it is two-sided, a `ref`
+line per reference, and `host` with every host that agreed.
 
 ### Other shapes of the same answer
 
@@ -659,6 +659,36 @@ read the store with `bfinger alice@example.com -open note.json`, which proves
 the store is the one your record commits to before printing it. Without the
 key, the store reads `NO-TOKEN ... open it with -open`.
 
+**Links.** A link shows a unit of another application under your name: a
+site, an office, another identity.
+
+```sh
+bfinger link add site bweb:example.com -yes
+bfinger link add knows bfinger:<identity key> -yes
+bfinger link list
+bfinger link remove site bweb:example.com -yes
+```
+
+A link is a relation (a word of yours, of `a-z`, `0-9` and `-`), the
+application, and the unit as that application names it; for `bfinger` the
+unit is an identity key. `add` and `remove` publish an update, as `status`
+does, take its flags, and send nothing without `-yes`; `list` reads this
+home and sends nothing. The links are one public store named `links`,
+replaced whole on each change (one funding output a change, plus the
+record's own) and dropped with the last link. Everyone who reads your record
+reads your links, so link only what you mean to show together.
+
+A reader counts a link only when it is two-sided: the unit's own record names
+your identity key back. `bfinger <address> -l` prints one `link` line each,
+ending `two-sided`, `one-sided` or `unchecked`, and `-json` carries the same
+in `links[]`. Links to another bfinger identity are checked, at the host your
+record was read from, up to 16 a lookup; a link into another application
+reads `unchecked` here, because this tool does not read that application's
+records. After a rotation, publish your links again from the other side: a
+link names a key. A `links` store written with `-store links=...` must follow
+the same grammar ([committed-record.md](committed-record.md) section 5), or
+readers refuse it whole.
+
 The store's content is sealed under a key only the store key holds, so the
 hosts carry ciphertext. By default its carriers are signed under a key of the
 store's own (kept in `~/.bfinger/carrier-keys/`, swept by `kill` like your
@@ -845,6 +875,7 @@ config makes that exit 2.
 
 Designed and hooked, not built: BRC-52 handle certificate verification
 (certificates are carried, not checked); a messagebox for payment notices (the
-notice file stands in); delegation and the `grants`, `links` and `media`
-stores; hooks; a reader-side spend check for a reader with no host it trusts;
+notice file stands in); delegation and the `grants` and `media`
+stores; a link certified by an organization, and link checks into other
+applications; hooks; a reader-side spend check for a reader with no host it trusts;
 host-side charging on the lookup route.

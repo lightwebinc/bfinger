@@ -46,7 +46,7 @@ reader flags:
 
 owner commands (the sending ones spend real funds and send nothing without
                 -yes; init, fund, doctor, receive, publish -resume,
-                domain-docs, serve-wallet, open, inbox and
+                domain-docs, serve-wallet, open, inbox, link list and
                 grant -release-only do not):
   init                create the identity; print its key and fund address
   fund -txid TXID     import a mined payment you sent to the fund address
@@ -70,6 +70,9 @@ owner commands (the sending ones spend real funds and send nothing without
   deliver <release>   wrap a release for its reader (a host's half)
   open <delivery>     open a private store delivered to this identity
   inbox               take deliveries from a BRC-33 message box (-messagebox URL)
+  link list|add|remove [<relation> <member>:<unit>]
+                      show a unit of another application under this identity
+                      (add and remove publish an update; list sends nothing)
   domain-docs <acct> -host URL
                       write the domain's manifest.json and the handle's
                       resolve answer (see docs/self-host.md)
@@ -148,6 +151,10 @@ type global struct {
 	// stderr is the run's standard error, for notes made below a command,
 	// such as a facade that missed an object. Nil writes nowhere.
 	stderr *os.File
+	// storesOnly, when set, is the one store a lookup reads: a link check
+	// wants the other identity's links and must not fetch whatever else
+	// its record names.
+	storesOnly string
 	// openKeys are the store keys the reader was handed (-open), by store
 	// name.
 	openKeys map[string]*private.Parsed
