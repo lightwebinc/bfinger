@@ -41,8 +41,13 @@ const (
 	MaxUnit  = 256
 )
 
+// MaxContent is the most bytes a content can be: MaxLinks lines of the
+// longest link, and a line end between each two.
+const MaxContent = MaxLinks*(MaxToken+1+MaxToken+1+MaxUnit) + MaxLinks - 1
+
 // MemberBfinger is the member of a link to another bfinger identity; its
-// unit is that identity's key, 66 lowercase hex characters.
+// unit is that identity's key: a compressed public key, 66 lowercase hex
+// characters beginning 02 or 03.
 const MemberBfinger = "bfinger"
 
 // ErrContent is every refusal of a content or of one link.
@@ -88,7 +93,7 @@ func (l Link) Check() error {
 		}
 	}
 	if l.Member == MemberBfinger && !identityKey(l.Unit) {
-		return fmt.Errorf("%w: a bfinger unit is an identity key, 66 lowercase hex characters", ErrContent)
+		return fmt.Errorf("%w: a bfinger unit is an identity key, 66 lowercase hex characters beginning 02 or 03", ErrContent)
 	}
 	return nil
 }

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/bsv-blockchain/go-sdk/transaction"
 
@@ -31,6 +32,30 @@ const (
 // record is an instruction to fetch, and each check is a lookup of its own.
 const maxLinkChecks = 16
 
+// What the checks of one lookup may cost beyond their count. A linked
+// record is one a link chose, and a link is anybody's to write, so its
+// `links` store is fetched only as far as a store within the grammar can
+// reach: the content, and as much again for the carriers it travels in.
+const linkCheckBytes = 2 * links.MaxContent
+
+// linkCheckWire is what one check may read off the network: those carrier
+// bytes as a host may spell them, four bytes of text for one, and 64 KiB
+// for the connections and the wrapping of the answers they come in.
+const linkCheckWire = 4*linkCheckBytes + 64<<10
+
+// What the checks of one lookup share: bytes read off the network, counted
+// as they arrive, and a clock. Variables so that a test can run them out.
+var (
+	linkChecksBytes = 4 * linkCheckWire
+	linkChecksTime  = 30 * time.Second
+)
+
+// errCut is a check that did not finish for a reason of this reader's own
+// or of the network's: it says nothing of the link.
+var errCut = errors.New("the check was not finished")
+
+const linksPrivate = "its links store is private"
+
 // linkResult is one link as the reader saw it.
 type linkResult struct {
 	links.Link
@@ -53,24 +78,50 @@ type fingerBacker struct {
 	g      *global
 	base   string
 	stderr *os.File
+	// wire is what the checks of this lookup may still read.
+	wire *wireBudget
 }
 
+// Backs answers no only on proof: the linked identity's record verified,
+// and what it signed says the link is not returned. Whatever a host can
+// bring about by what it sends or withholds is a check that did not
+// finish, and reads unchecked.
 func (b fingerBacker) Backs(ctx context.Context, unit, identityKeyHex string) (bool, string, error) {
 	g := *b.g
 	g.cfg.Host = b.base
 	g.storesOnly = links.Store
 	g.openKeys = nil
+	g.storeLimit, g.wire = linkCheckBytes, b.wire
+	b.wire.begin(linkCheckWire)
 	lr, err := resolveAndVerify(ctx, &g, unit, b.stderr)
 	if err != nil {
 		return false, "", err
 	}
 	if !lr.Code.OK() {
-		return false, fmt.Sprintf("its record is %s", lr.Code), nil
+		// No answer, two answers, a carrier withheld: a host's doing as
+		// easily as the record's, and no verdict on the link.
+		return false, "", fmt.Errorf("%w: its record is %s: %s", errCut, lr.Code, lr.Reason)
 	}
 	// A record that hands the identity on, or ends it, no longer speaks
 	// for it: the links it carried forward were its past.
 	if lr.Kind == kindName(record.KindRotate) || lr.Kind == kindName(record.KindRetire) {
 		return false, "its identity has " + lr.Kind + "d", nil
+	}
+	for _, st := range lr.Stores {
+		if st.Name != links.Store || st.Private || st.Code.OK() {
+			continue
+		}
+		switch {
+		case st.declared > links.MaxContent:
+			// The manifest verified against the signed root: a store
+			// that declares more than a links store can hold is not
+			// one, however much of it this reader fetched.
+			return false, "its links store is larger than a links store can be", nil
+		case st.signed:
+			return false, fmt.Sprintf("its links store is %s", st.Code), nil
+		}
+		// Not read whole, and not by anything the record signed.
+		return false, "", fmt.Errorf("%w: its links store is %s: %s", errCut, st.Code, st.Reason)
 	}
 	set, reason := storedLinks(lr)
 	if reason != "" {
@@ -96,6 +147,12 @@ func storedLinks(lr *lookupResult) ([]links.Link, string) {
 		if st.Name != links.Store {
 			continue
 		}
+		// Links are shown, so the store is public: a private store of
+		// that name, opened with a key the reader was handed, is that
+		// store's own content and no link.
+		if st.Private {
+			return nil, linksPrivate
+		}
 		if !st.Code.OK() {
 			return nil, fmt.Sprintf("its links store is %s", st.Code)
 		}
@@ -120,8 +177,18 @@ func readLinks(ctx context.Context, g *global, lr *lookupResult, check bool, std
 	if !lr.Code.OK() {
 		return
 	}
-	set, _ := storedLinks(lr)
-	backers := map[string]backer{links.MemberBfinger: fingerBacker{g: g, base: lr.base, stderr: stderr}}
+	set, reason := storedLinks(lr)
+	if reason == linksPrivate {
+		lr.LinksNote = "the store named links is private, and links are a public store"
+	}
+	wire := newWireBudget(linkChecksBytes)
+	spentReason := fmt.Sprintf("the checks of this lookup read their budget of %d bytes", linkChecksBytes)
+	backers := map[string]backer{links.MemberBfinger: fingerBacker{g: g, base: lr.base, stderr: stderr, wire: wire}}
+	if check {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, linkChecksTime)
+		defer cancel()
+	}
 	asked := 0
 	for _, l := range set {
 		res := linkResult{Link: l, State: linkUnchecked}
@@ -135,14 +202,27 @@ func readLinks(ctx context.Context, g *global, lr *lookupResult, check bool, std
 			res.State, res.Reason = linkOneSided, "a link to itself"
 		case asked >= maxLinkChecks:
 			res.Reason = fmt.Sprintf("more than %d links to check", maxLinkChecks)
+		case ctx.Err() != nil:
+			res.Reason = fmt.Sprintf("the checks of this lookup took more than %s", linkChecksTime)
+		case wire.spent():
+			// Nothing left to read with: no lookup is made.
+			res.Reason = spentReason
 		default:
 			asked++
 			ok, reason, err := b.Backs(ctx, l.Unit, lr.Identity)
 			switch {
+			case ok && err == nil:
+				res.State = linkTwoSided
+			case ctx.Err() != nil:
+				// Whatever the check said, it said it of a lookup that
+				// was cut off.
+				res.Reason = fmt.Sprintf("the checks of this lookup took more than %s", linkChecksTime)
+			case wire.spent():
+				res.Reason = spentReason
+			case wire.left() <= 0:
+				res.Reason = fmt.Sprintf("the check read its budget of %d bytes", linkCheckWire)
 			case err != nil:
 				res.Reason = err.Error()
-			case ok:
-				res.State = linkTwoSided
 			default:
 				res.State, res.Reason = linkOneSided, reason
 			}
@@ -203,7 +283,9 @@ bfinger), and the unit as that application names it. For bfinger the unit is
 an identity key. A reader counts a link only when the unit names this
 identity back.
 
-add and remove publish an update, as status does, and take its flags.`
+add and remove publish an update, as status does, and take its flags. A
+relation that begins with a hyphen goes after "--":
+bfinger link add -yes -- -x bweb:example.com`
 
 // cmdLink lists, adds or removes the links this identity shows. The links
 // are one public store named links, replaced whole on each change; with

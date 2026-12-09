@@ -7,6 +7,40 @@ until 1.0, a minor release may change the configuration.
 
 ### Fixed
 
+- A link check is bounded by what it reads off the network, counted as
+  the bytes arrive from a host: connections, headers and answers, the
+  answer carrying the linked record itself among them. One check reads at
+  most 727,032 bytes (165,374 bytes of carriers, twice the largest `links`
+  content, at the four bytes of text a host may spell one in, and 65,536
+  for the rest), and the checks of one lookup read at most 2,908,128 bytes
+  between them and run for at most 30 seconds. No byte past either figure
+  is read, whatever a host sends, and a link reached with nothing left is
+  not asked about. Calls to the header source are the reader's own and are
+  not in the count. A check could fetch 16 MiB of a record a link chose,
+  sixteen times a lookup, in answers of up to 64 MiB.
+- A link reads `one-sided` only on proof: the linked identity's record
+  verified, and what it signed says the link is not returned (no `links`
+  store, a private one, one that does not name this identity, one that
+  does not follow the grammar or declares more than a `links` content can
+  hold, or a rotation or retirement). Anything a host can bring about
+  reads `unchecked` with the reason: a record or a carrier it does not
+  answer, answers twice or answers with another, hosts that disagree, and
+  the bytes or the time running out. The proof is of the record the host
+  served: a host that answers an older signed record, from before the
+  link was returned, still brings about `one-sided`.
+- A carrier of a store is asked for again, as the record is, when the
+  hosts of a quorum differ in how many outputs they answer.
+- A lookup that finds the store named `links` private says so (`links`
+  line in `-l`, `linksNote` in `-json`) instead of showing no links and
+  no reason.
+- A private store named `links`, opened with `-open`, is no longer read as
+  links: links are a public store.
+- `docs/committed-record.md` said a `bfinger` unit is 66 lowercase hex
+  characters; it is a compressed public key, beginning `02` or `03`, as
+  0.10.0 reads and writes it. The text is corrected; the format did not
+  change.
+- `link add` and `link remove` say how to give a relation that begins with
+  a hyphen (after `--`).
 - `tools/walletd`: the wallet answers `getHeight` and `getHeaderForHeight`
   on the wire. It was built without the services its storage had, and
   refused both.

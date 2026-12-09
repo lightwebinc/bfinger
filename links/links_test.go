@@ -63,11 +63,16 @@ func TestOneSpelling(t *testing.T) {
 		"a  x:1",
 		" a x:1",
 		"a x:1\r",
+		"a x:1\x7f",
+		"a x:1\x00",
+		"a x:\x7f",
+		"a\x00 x:1",
 		strings.Repeat("a", MaxToken+1) + " x:1",
 		"a " + strings.Repeat("x", MaxToken+1) + ":1",
 		"a x:" + strings.Repeat("1", MaxUnit+1),
 		"a bfinger:" + strings.ToUpper(keyA),
 		"a bfinger:04" + keyA[2:],
+		"a bfinger:00" + keyA[2:],
 		"a bfinger:" + keyA[:64],
 	}
 	for _, c := range bad {
