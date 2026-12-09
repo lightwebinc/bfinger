@@ -81,6 +81,7 @@ settlement leg and fee policy.
 | `network` | none | `main` | `main`, `test` or `regtest` (any private chain). Sets the proof-of-work floor and the fund address prefix. A `woc:` source must name the same network |
 | `known_keys` | `-known-keys` | `<home>/known_keys` | the pin store ([format](known-keys.md)) |
 | `quorum` | `-quorum` | `1` | lookups: how many hosts must answer identically ([host selection](host-selection.md)) |
+| `private_hosts` | `-private-hosts` | `false` | name resolution: `true` lets a name's domain be at an address that is not public (loopback, a private network, link-local), for a lab or a domain served inside a private network. It is off by default because a name comes from someone else, and with it on a name can point the reader at any host this machine can reach. An address in place of a domain (`alice@10.0.0.1`) is not a name and is refused either way; use `-host` with an identity key |
 | `timeout` | `-timeout` | `15s` | every request, as a Go duration |
 | `facade` | none | none | every sending command and `publish -resume`: the overlay host base URL the objects are posted to (`<facade>/submit`), or several separated by commas, each sent every object (an object counts once one took it; each that missed it is named on stderr). `publish -facade` overrides it for one run |
 | `messagebox` | none | none | `grant`, `deliver` and `inbox`: the BRC-33 message box server private store deliveries are sent through and taken from |
@@ -108,7 +109,7 @@ settlement leg and fee policy.
 | `wallet_url` | none | `http://127.0.0.1:3301` | the wire wallet's base URL. Loopback only: the wire carries no authentication |
 | `funding` | none | `home` | `home`: fees come from the home's coin and bfinger settles. `wallet`: the wire wallet funds, signs and broadcasts every mined transaction; needs `wallet = wire`, a node, and `-yes` (never `-dry-run`) on every sending command |
 
-`network`, `wallet`, `funding`, `proofs`, `fund_unmined` and `fee_source`
+`network`, `wallet`, `funding`, `proofs`, `fund_unmined`, `private_hosts` and `fee_source`
 accept only the values listed, and `timeout`, `quorum` and the fee keys must
 parse; anything else exits 2 naming the key.
 
@@ -221,6 +222,7 @@ the same command.
 | `-fee-floor N` | `100` | key `fee_floor` |
 | `-fee-max-rate S/B` | `100/1000` | key `fee_max_rate` |
 | `-quorum N` | `1` | key `quorum` |
+| `-private-hosts` | `false` | key `private_hosts` |
 | `-timeout DUR` | `15s` | key `timeout` |
 | `-v` | `false` | print every verification step on stderr |
 | `-json` | `false` | machine output, stable schema |

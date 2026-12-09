@@ -98,10 +98,16 @@ func TestFeeKeys(t *testing.T) {
 	if len(c.Fee.PolicyURLs) != 2 || c.Fee.PolicyURLs[1] != "https://b.example" || c.FundUnmined != "refuse" || c.Chain != "woc:test" {
 		t.Fatalf("%+v", c)
 	}
-	for k, v := range map[string]string{"fee_rate": "0/1000", "fee_max_rate": "x", "fee_source": "oracle", "fee_floor": "-1", "fund_unmined": "maybe"} {
+	for k, v := range map[string]string{"fee_rate": "0/1000", "fee_max_rate": "x", "fee_source": "oracle", "fee_floor": "-1", "fund_unmined": "maybe", "private_hosts": "yes"} {
 		if _, err := Defaults().Apply(map[string]string{k: v}); err == nil {
 			t.Errorf("%s = %s accepted", k, v)
 		}
+	}
+	if Defaults().PrivateHosts {
+		t.Error("private_hosts is on by default")
+	}
+	if c, err := Defaults().Apply(map[string]string{"private_hosts": "true"}); err != nil || !c.PrivateHosts {
+		t.Errorf("private_hosts = true: %+v, %v", c.PrivateHosts, err)
 	}
 }
 

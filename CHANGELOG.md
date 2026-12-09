@@ -5,6 +5,23 @@ until 1.0, a minor release may change the configuration.
 
 ## Unreleased
 
+## 0.11.0 - 2026-12-09
+
+### Changed
+
+- bcommon v0.50.0 (was v0.40.0). Resolving a name now connects to public
+  addresses only: a name comes from someone else, and must not point the
+  reader at a host inside its own network. A domain served at a private
+  address (a lab, an intranet) needs `private_hosts = true` or
+  `-private-hosts`; without it the lookup is refused. An address in place
+  of a domain (`alice@10.0.0.1`) is no longer a name; look up by identity
+  key with `-host`.
+
+### Added
+
+- `private_hosts` (`-private-hosts`, `BFINGER_PRIVATE_HOSTS`), default
+  `false`.
+
 ### Fixed
 
 - A link check is bounded by what it reads off the network, counted as

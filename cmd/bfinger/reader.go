@@ -569,12 +569,14 @@ func kindName(k uint8) string {
 }
 
 // discoveryClient is the client a name is resolved with: resolve's discovery
-// policy at the configured timeout.
+// policy at the configured timeout. It connects to public addresses only,
+// unless private_hosts is set: a name comes from someone else, and must not
+// point the reader at a host inside its own network.
 func (g *global) discoveryClient() *http.Client {
 	if g.discovery != nil {
 		return g.discovery
 	}
-	return resolve.NewHTTPClient(g.cfg.Timeout)
+	return resolve.Policy{Timeout: g.cfg.Timeout, AllowPrivate: g.cfg.PrivateHosts}.Client()
 }
 
 // resolveAndVerify runs the whole reader chain: name to key, manifest to
