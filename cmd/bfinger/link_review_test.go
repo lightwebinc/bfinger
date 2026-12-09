@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lightwebinc/bfinger/internal/reader/verify"
 	"github.com/lightwebinc/bfinger/links"
@@ -166,7 +167,131 @@ func TestALinkCheckDoesNotFetchAnOversizedStore(t *testing.T) {
 	// Through a check it is not fetched at all.
 	_, lr := a.lookupJSON()
 	l := linkNamed(lr, "knows bfinger:"+keyB)
-	if l == nil || l.State != linkOneSided || l.Reason != "its links store is "+string(verify.Error) {
+	if l == nil || l.State != linkOneSided || l.Reason != "its links store is larger than a links store can be" {
 		t.Fatalf("a link to a record with an oversized links store: %+v", l)
+	}
+}
+
+// twoWhoNameBack is alice with links to bob and carol, who both name her
+// back: every check of her lookup would read two-sided if it ran whole.
+func twoWhoNameBack(t *testing.T) (a *e2eHome, keyB, keyC string) {
+	t.Helper()
+	a = newE2EHome(t)
+	b, c := a.peer(), a.peer()
+	b.must("fund", "-blocks", "102")
+	c.must("fund", "-blocks", "102")
+	a.must("create", "alice@example.com", "-yes")
+	b.must("create", "bob@example.com", "-yes")
+	c.must("create", "carol@example.com", "-yes")
+	keyA := a.identity()
+	keyB, keyC = b.identity(), c.identity()
+	b.must("link", "add", "knows", "bfinger:"+keyA, "-yes")
+	c.must("link", "add", "knows", "bfinger:"+keyA, "-yes")
+	a.must("link", "add", "knows", "bfinger:"+keyB, "-yes")
+	a.must("link", "add", "knows", "bfinger:"+keyC, "-yes")
+	return a, keyB, keyC
+}
+
+// A check that ran out of the bytes a lookup's checks share says nothing of
+// the link: it reads unchecked, never one-sided.
+func TestACheckCutOffByTheBudgetReadsUnchecked(t *testing.T) {
+	a, keyB, keyC := twoWhoNameBack(t)
+	_, lr := a.lookupJSON()
+	for _, k := range []string{keyB, keyC} {
+		if l := linkNamed(lr, "knows bfinger:"+k); l == nil || l.State != linkTwoSided {
+			t.Fatalf("with the whole budget: %+v", l)
+		}
+	}
+
+	// One byte: the one fetch of the first check spends it, within what
+	// one answer may be, and the second check has nothing to fetch with.
+	was := linkChecksBytes
+	linkChecksBytes = 1
+	defer func() { linkChecksBytes = was }()
+	_, lr = a.lookupJSON()
+	if len(lr.Links) != 2 {
+		t.Fatalf("%d link(s)", len(lr.Links))
+	}
+	if l := lr.Links[0]; l.State != linkTwoSided {
+		t.Fatalf("the check the budget reached: %s %q", l.State, l.Reason)
+	}
+	if l := lr.Links[1]; l.State != linkUnchecked || !strings.Contains(l.Reason, "budget") {
+		t.Fatalf("the check the budget did not reach: %s %q", l.State, l.Reason)
+	}
+}
+
+// A store refused on its declared size only because the lookup had no room
+// left for it is a cut check; one refused with the whole allowance left is
+// the store's own fault (TestALinkCheckDoesNotFetchAnOversizedStore).
+func TestAStoreDeclaredPastWhatIsLeftReadsUnchecked(t *testing.T) {
+	a := newE2EHome(t)
+	b := a.peer()
+	b.must("fund", "-blocks", "102")
+	a.must("create", "alice@example.com", "-yes")
+	keyA := a.identity()
+	// A good links store, large enough to go round in parts.
+	set := []links.Link{{Rel: "knows", Member: links.MemberBfinger, Unit: keyA}}
+	for i := 1; i < links.MaxLinks; i++ {
+		set = append(set, links.Link{
+			Rel: strings.Repeat("r", links.MaxToken), Member: strings.Repeat("m", links.MaxToken),
+			Unit: fmt.Sprintf("%03d", i) + strings.Repeat("u", links.MaxUnit-3),
+		})
+	}
+	content, err := links.Format(set)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(t.TempDir(), "links")
+	if err := os.WriteFile(file, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b.must("create", "bob@example.com", "-store", "links=@"+file, "-yes")
+	keyB := b.identity()
+	a.must("link", "add", "knows", "bfinger:"+keyB, "-yes")
+
+	_, lr := a.lookupJSON()
+	if l := linkNamed(lr, "knows bfinger:"+keyB); l == nil || l.State != linkTwoSided {
+		t.Fatalf("with the whole budget: %+v", l)
+	}
+	was := linkChecksBytes
+	linkChecksBytes = len(content) / 2
+	defer func() { linkChecksBytes = was }()
+	_, lr = a.lookupJSON()
+	l := linkNamed(lr, "knows bfinger:"+keyB)
+	if l == nil || l.State != linkUnchecked || !strings.Contains(l.Reason, "its links store") {
+		t.Fatalf("a store declared past what is left: %s %q", l.State, l.Reason)
+	}
+}
+
+// When the clock of a lookup's checks runs out, the links not yet settled
+// read unchecked and say why.
+func TestChecksCutOffByTheClockReadUnchecked(t *testing.T) {
+	a, keyB, keyC := twoWhoNameBack(t)
+	was := linkChecksTime
+	linkChecksTime = time.Nanosecond
+	defer func() { linkChecksTime = was }()
+	_, lr := a.lookupJSON()
+	if lr.Code != verify.Verified {
+		t.Fatalf("the record itself: %s", lr.Code)
+	}
+	for _, k := range []string{keyB, keyC} {
+		l := linkNamed(lr, "knows bfinger:"+k)
+		if l == nil || l.State != linkUnchecked || !strings.Contains(l.Reason, "took more than") {
+			t.Fatalf("a check past the clock: %+v", l)
+		}
+	}
+}
+
+// A links store kept private gives no links, and the lookup says so.
+func TestAPrivateLinksStoreSaysWhyThereAreNoLinks(t *testing.T) {
+	a := newE2EHome(t)
+	a.must("create", "alice@example.com", "-private", "links=knows bfinger:"+someKey(0), "-yes")
+	_, lr := a.lookupJSON("-open", storeKeyPath(a.home, "links"))
+	if len(lr.Links) != 0 || !strings.Contains(lr.LinksNote, "private") {
+		t.Fatalf("links %d, note %q", len(lr.Links), lr.LinksNote)
+	}
+	a.run("-l", "-yes", a.identity(), "-open", storeKeyPath(a.home, "links"))
+	if !strings.Contains(a.stdout, "the store named links is private") {
+		t.Fatalf("the long form gives no reason:\n%s\n%s", a.stdout, a.stderr)
 	}
 }

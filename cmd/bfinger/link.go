@@ -37,11 +37,20 @@ const maxLinkChecks = 16
 // `links` store is fetched only as far as a store within the grammar can
 // reach: the content, and as much again for the carriers it travels in.
 // The checks of a lookup draw on one budget and one clock between them.
-const (
-	linkCheckBytes  = 2 * links.MaxContent
+const linkCheckBytes = 2 * links.MaxContent
+
+// What the checks of one lookup share; variables so that a test can run
+// them out.
+var (
 	linkChecksBytes = 4 * linkCheckBytes
 	linkChecksTime  = 30 * time.Second
 )
+
+// errCut is a check that did not finish for a reason of this reader's own
+// or of the network's: it says nothing of the link.
+var errCut = errors.New("the check was not finished")
+
+const linksPrivate = "its links store is private"
 
 // linkResult is one link as the reader saw it.
 type linkResult struct {
@@ -79,6 +88,10 @@ func (b fingerBacker) Backs(ctx context.Context, unit, identityKeyHex string) (b
 	if err != nil {
 		return false, "", err
 	}
+	if lr.Code == verify.Error {
+		// Not a verdict on the record: it could not be read.
+		return false, "", fmt.Errorf("%w: its record: %s", errCut, lr.Reason)
+	}
 	if !lr.Code.OK() {
 		return false, fmt.Sprintf("its record is %s", lr.Code), nil
 	}
@@ -86,6 +99,18 @@ func (b fingerBacker) Backs(ctx context.Context, unit, identityKeyHex string) (b
 	// for it: the links it carried forward were its past.
 	if lr.Kind == kindName(record.KindRotate) || lr.Kind == kindName(record.KindRetire) {
 		return false, "its identity has " + lr.Kind + "d", nil
+	}
+	// A links store that was not read whole is no verdict either, unless
+	// the reason is the store's own: one that declares more than a links
+	// store can hold is not one, however much of it this reader fetched.
+	for _, st := range lr.Stores {
+		if st.Name != links.Store || st.Private || st.Code != verify.Error {
+			continue
+		}
+		if st.declared > links.MaxContent {
+			return false, "its links store is larger than a links store can be", nil
+		}
+		return false, "", fmt.Errorf("%w: its links store: %s", errCut, st.Reason)
 	}
 	set, reason := storedLinks(lr)
 	if reason != "" {
@@ -115,7 +140,7 @@ func storedLinks(lr *lookupResult) ([]links.Link, string) {
 		// that name, opened with a key the reader was handed, is that
 		// store's own content and no link.
 		if st.Private {
-			return nil, "its links store is private"
+			return nil, linksPrivate
 		}
 		if !st.Code.OK() {
 			return nil, fmt.Sprintf("its links store is %s", st.Code)
@@ -141,7 +166,10 @@ func readLinks(ctx context.Context, g *global, lr *lookupResult, check bool, std
 	if !lr.Code.OK() {
 		return
 	}
-	set, _ := storedLinks(lr)
+	set, reason := storedLinks(lr)
+	if reason == linksPrivate {
+		lr.LinksNote = "the store named links is private, and links are a public store"
+	}
 	left := linkChecksBytes
 	backers := map[string]backer{links.MemberBfinger: fingerBacker{g: g, base: lr.base, stderr: stderr, left: &left}}
 	if check {
@@ -168,12 +196,14 @@ func readLinks(ctx context.Context, g *global, lr *lookupResult, check bool, std
 			asked++
 			ok, reason, err := b.Backs(ctx, l.Unit, lr.Identity)
 			switch {
-			case err != nil && ctx.Err() != nil:
+			case ok && err == nil:
+				res.State = linkTwoSided
+			case ctx.Err() != nil:
+				// Whatever the check said, it said it of a lookup that
+				// was cut off.
 				res.Reason = fmt.Sprintf("the checks of this lookup took more than %s", linkChecksTime)
 			case err != nil:
 				res.Reason = err.Error()
-			case ok:
-				res.State = linkTwoSided
 			default:
 				res.State, res.Reason = linkOneSided, reason
 			}

@@ -7,11 +7,21 @@ until 1.0, a minor release may change the configuration.
 
 ### Fixed
 
-- A link check fetches a linked record's `links` store only as far as a
-  store within the grammar reaches, the checks of one lookup share one
-  fetch budget (about 660 kB) and 30 seconds, and what is left unasked
-  reads `unchecked`. A check could fetch 16 MiB of a record a link chose,
-  sixteen times a lookup.
+- A link check is bounded. One check fetches at most 165,374 bytes of a
+  linked record's carriers (twice the largest `links` content) and the
+  checks of one lookup share 661,496 bytes and 30 seconds. The count is
+  taken before each fetch, so the last answer may pass it; no answer is
+  read past four times what is left plus 8,192 bytes, 669,688 bytes at
+  the most, which is also the most an answer carrying the linked record
+  itself may be. A check could fetch 16 MiB of a record a link chose, sixteen
+  times a lookup, in answers of up to 64 MiB.
+- A check that was cut off reads `unchecked` with the reason, never
+  `one-sided`: the bytes or the time ran out, or the linked record or its
+  `links` store could not be fetched. A `links` store that declares more
+  than a `links` content can hold still reads `one-sided`.
+- A lookup that finds the store named `links` private says so (`links`
+  line in `-l`, `linksNote` in `-json`) instead of showing no links and
+  no reason.
 - A private store named `links`, opened with `-open`, is no longer read as
   links: links are a public store.
 - `docs/committed-record.md` said a `bfinger` unit is 66 lowercase hex

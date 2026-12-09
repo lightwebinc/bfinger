@@ -144,14 +144,16 @@ type lookupResult struct {
 	Stores []storeResult `json:"stores,omitempty"`
 	// Links is the content of a verified `links` store, a line each, with
 	// whether the unit names this identity back.
-	Links    []linkResult        `json:"links,omitempty"`
-	Steps    []verify.Step       `json:"steps,omitempty"`
-	Resolved *resolve.Handle     `json:"-"`
-	res      *verify.Result      `json:"-"`
-	answers  []lookup.HostAnswer `json:"-"`
-	trace    []string            `json:"-"`
-	pin      knownkeys.Record    `json:"-"`
-	pinOK    bool                `json:"-"`
+	Links []linkResult `json:"links,omitempty"`
+	// LinksNote says why a record with a store named links shows none.
+	LinksNote string              `json:"linksNote,omitempty"`
+	Steps     []verify.Step       `json:"steps,omitempty"`
+	Resolved  *resolve.Handle     `json:"-"`
+	res       *verify.Result      `json:"-"`
+	answers   []lookup.HostAnswer `json:"-"`
+	trace     []string            `json:"-"`
+	pin       knownkeys.Record    `json:"-"`
+	pinOK     bool                `json:"-"`
 	// base is the host the record was read from, where a link to another
 	// identity is checked.
 	base string             `json:"-"`
@@ -176,6 +178,9 @@ type storeResult struct {
 	Private    bool   `json:"private,omitempty"`
 	Carrierkey string `json:"carrierKey,omitempty"`
 	Originator string `json:"originator,omitempty"`
+	// declared is what a manifest says its members hold, in bytes, when
+	// the store has one.
+	declared uint64
 }
 
 // readStores fetches and verifies every store the verified record links, at
@@ -202,6 +207,7 @@ func readStores(ctx context.Context, g *global, hs *hostset.Client, base string,
 	if g.storeShared != nil && *g.storeShared < limit {
 		limit = max(*g.storeShared, 0)
 	}
+	held := limit < maxStoreBytesPerRun
 	start := maxStoreBytesPerRun - limit
 	spent := start
 	if g.storeShared != nil {
@@ -221,6 +227,14 @@ func readStores(ctx context.Context, g *global, hs *hostset.Client, base string,
 		}
 		if spent >= maxStoreBytesPerRun {
 			return nil, nil, errStoreBudget
+		}
+		if held {
+			// The budget is tested before a fetch, so one answer could
+			// pass it by as much as a host cares to send. A run held to
+			// less than the whole budget reads no answer past what is
+			// left of it, as a host may encode it. The client is this
+			// lookup's own, and its fetches come one after another.
+			hs.MaxBody = answerBytes(maxStoreBytesPerRun - spent)
 		}
 		answers, err := lookup.Query(ctx, hs, base, lookup.CarrierQuestion(under, c))
 		if err != nil {
@@ -334,6 +348,7 @@ func readMembers(sr *storeResult, name string, man *record.Manifest, res *verify
 	for _, mem := range man.Members {
 		declared += mem.Size
 	}
+	sr.declared = declared
 	if declared > uint64(maxStoreBytesPerRun-spent) {
 		sr.Code = verify.Error
 		sr.Reason = fmt.Sprintf("the manifest declares %d bytes across %d member(s), more than this run will fetch", declared, len(man.Members))
@@ -477,6 +492,11 @@ func fieldValue(lr *lookupResult, name string) (any, bool) {
 // budget a record is an unbounded instruction to fetch.
 const maxStoreBytesPerRun = 16 << 20
 
+// answerBytes is the most one host's answer may be when left bytes of
+// carriers are still wanted: a host sends a carrier's bytes as text, four
+// bytes at most for one, and what it wraps them in.
+func answerBytes(left int) int64 { return 4*int64(max(left, 0)) + 8<<10 }
+
 // errHostsDisagree is the one fetch failure that is a verdict rather than a
 // transport problem, so it keeps its own refusal code.
 var errHostsDisagree = errors.New("hosts disagree")
@@ -590,6 +610,11 @@ func resolveAndVerify(ctx context.Context, g *global, acctArg string, stderr *os
 	// fork, so a count mismatch is asked again a few times before it is
 	// judged; answers of equal count that differ in bytes are a fork at once.
 	hs := &hostset.Client{Quorum: g.cfg.Quorum, Timeout: g.cfg.Timeout}
+	if g.storeLimit > 0 {
+		// A lookup made for a link: the record it reads is one a
+		// stranger's link chose, and a record is two carriers.
+		hs.MaxBody = answerBytes(g.storeLimit)
+	}
 	var (
 		answers  []lookup.HostAnswer
 		items    []verify.Item
@@ -1076,6 +1101,9 @@ func printHuman(w *os.File, lr *lookupResult, long bool, o renderOpts) {
 			case st.Carrier != "":
 				fmt.Fprintf(w, "  %-10s %s carrier %s\n", "store", safeLabel(st.Name), st.Carrier)
 			}
+		}
+		if lr.LinksNote != "" {
+			_, _ = fmt.Fprintf(w, "  %-10s none: %s\n", "links", safeLabel(lr.LinksNote))
 		}
 		for _, l := range lr.Links {
 			line := fmt.Sprintf("  %-10s %s %s", "link", safeLabel(l.String()), l.State)
