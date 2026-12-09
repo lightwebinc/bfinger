@@ -79,6 +79,10 @@ type Config struct {
 	Timeout   time.Duration
 	// Quorum is how many hosts must answer identically; 1 asks one host.
 	Quorum int
+	// PrivateHosts lets a name's domain resolve to an address that is not
+	// public (a lab, an intranet). Off, name resolution connects to public
+	// addresses only.
+	PrivateHosts bool
 	// Originator is the BRC-100 originator string presented to the wallet.
 	Originator string
 	// Wallet is "embedded" (bfinger's own key and coin) or "wire" (a BRC-100
@@ -125,7 +129,7 @@ func Defaults() Config {
 // in it is an error: a misspelt key that was silently ignored would leave a
 // setting at its default with no sign that the file was ever read.
 var Keys = []string{"home", "host", "header_url", "network", "facade", "settle", "rpc", "rpc_user", "rpc_pass", "asset", "topic", "known_keys", "timeout", "quorum", "originator", "wallet", "wallet_url", "funding", "proofs", "arcade_key",
-	"chain", "woc_key", "fund_unmined", "fee_rate", "fee_source", "fee_floor", "fee_dust", "fee_min_rate", "fee_max_rate", "fee_max_tx", "fee_policy_urls", "messagebox"}
+	"chain", "woc_key", "fund_unmined", "private_hosts", "fee_rate", "fee_source", "fee_floor", "fee_dust", "fee_min_rate", "fee_max_rate", "fee_max_tx", "fee_policy_urls", "messagebox"}
 
 // DefaultHeaderURL is the header source used when none is set: the public
 // WhatsOnChain service for main and test, and none for regtest (a private
@@ -294,6 +298,11 @@ func (c Config) apply(vals map[string]string) (Config, error) {
 				return c, fmt.Errorf("config: fund_unmined must be accept or refuse, got %q", v)
 			}
 			c.FundUnmined = v
+		case "private_hosts":
+			if v != "true" && v != "false" {
+				return c, fmt.Errorf("config: private_hosts must be true or false, got %q", v)
+			}
+			c.PrivateHosts = v == "true"
 		case "fee_rate", "fee_min_rate", "fee_max_rate":
 			r, err := mint.ParseRate(v)
 			if err != nil || r.Sats == 0 {

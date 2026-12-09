@@ -110,7 +110,7 @@ $ bfinger 1bsv@lightweb.net
 ```
 
 **Where flags go.** Global flags (`-config`, `-home`, `-host`, `-header-url`,
-`-known-keys`, `-quorum`, `-timeout`, `-json`, `-v`, `-version`) go before the
+`-known-keys`, `-quorum`, `-private-hosts`, `-timeout`, `-json`, `-v`, `-version`) go before the
 address or command word. Reader flags work on either side of the address, for
 a lookup and for `verify`: `bfinger -l alice@example.com` equals
 `bfinger alice@example.com -l`. So do the flags of `create`, `status`,
@@ -139,7 +139,12 @@ flowchart LR
 
 A run contacts the domain's manifest, the resolve endpoint it names (or
 `https://<domain>/.well-known/metanet-handles/resolve`), the overlay host, the
-header source, and DNS. Nothing else.
+header source, and DNS. Nothing else. The manifest and the resolve endpoint
+are reached at public addresses only: a name comes from someone else, and
+must not point the reader at a host inside your own network. For a domain
+served at a private address (a lab, an intranet) set `private_hosts = true`
+or pass `-private-hosts`. An address in place of a domain
+(`alice@10.0.0.1`) is not a name; look up by identity key with `-host`.
 
 ### First contact
 

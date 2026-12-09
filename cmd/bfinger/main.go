@@ -92,6 +92,8 @@ global flags:
   -fee-floor N        least fee a transaction pays, satoshis (default 100)
   -fee-max-rate S/B   cap on the rate (default 100/1000, the network rate)
   -quorum N           hosts that must answer identically (default 1)
+  -private-hosts      let a name's domain be at an address that is not
+                      public (a lab, an intranet); off by default
   -timeout DUR        per request (default 15s)
   -v                  verbose: print every verification step
   -version            print the version and exit
@@ -198,6 +200,7 @@ func run(args []string, stdout, stderr *os.File) int {
 		feeFloor  = fs.String("fee-floor", "", "")
 		feeMax    = fs.String("fee-max-rate", "", "")
 		quorum    = fs.Int("quorum", 0, "")
+		private   = fs.Bool("private-hosts", false, "")
 		timeout   = fs.Duration("timeout", 0, "")
 		verbose   = fs.Bool("v", false, "")
 		jsonOut   = fs.Bool("json", false, "")
@@ -244,6 +247,9 @@ func run(args []string, stdout, stderr *os.File) int {
 	set("fee_max_rate", *feeMax)
 	if *quorum > 0 {
 		over["quorum"] = fmt.Sprint(*quorum)
+	}
+	if *private {
+		over["private_hosts"] = "true"
 	}
 	if *timeout > 0 {
 		over["timeout"] = timeout.String()
