@@ -687,7 +687,9 @@ record was read from, up to 16 a lookup, for 30 seconds in all and within
 2,908,128 bytes read from the hosts in all (727,032 a check); the rest, and
 any check that was cut off or that a host did not answer whole, read
 `unchecked` with the reason. `one-sided` is said only when the other
-identity's verified record shows it does not name you back. A link into another application
+identity's verified record, as the host served it, shows it does not name
+you back; a host that serves an older record can still bring that about, so
+set `-quorum` above 1 where it matters. A link into another application
 reads `unchecked` here, because this tool does not read that application's
 records. After a rotation, publish your links again from the other side: a
 link names a key. A `links` store written with `-store links=...` must follow

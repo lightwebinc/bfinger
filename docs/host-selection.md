@@ -14,7 +14,9 @@ everything it is handed.
 
 So choosing a host is an availability question, not a trust question. A host
 that answers wrongly (stale, forked or malicious) is caught by verification:
-the cost is a refusal and a retry, never a wrong result. That is what makes
+the cost is a refusal and a retry, never a forged result. One limit: a
+host that serves an older, validly signed record is not caught by one
+reader asking one host, so a reader that needs the newest asks a quorum. That is what makes
 simple load balancing safe.
 
 ## 2. The fan-out lives at the name

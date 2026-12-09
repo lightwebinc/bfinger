@@ -501,9 +501,15 @@ bytes at most), and the reader counts what its checks read off the network.
 A link reads `one-sided` only on proof, which is the linked record verified
 and what it signed: no `links` store, a private one, one that does not name
 this identity, one that does not follow the grammar, or one that declares
-more than a links store can hold. A check that did not finish says nothing
+more than a links store can hold; a ref with no head or at odds with
+itself, a verified member that contradicts its manifest, and a rotation or
+retirement read the same. The proof is of the record the host served: a
+reader does not know that record is the newest, so a host that answers an
+older signed record, from before the link was returned, still brings about
+`one-sided`. Ask more than one host (a quorum) where that matters. A check that did not finish says nothing
 of the link, and the link reads `unchecked`: the reader's own allowance of
-bytes or time ran out, or a host did not answer for the record or a carrier
+bytes or time ran out (name lookups in DNS and the header source are
+outside the byte count), or a host did not answer for the record or a carrier
 of its store, answered twice, answered with another carrier, or disagreed
 with another host. A host can bring each of those about, so none of them is
 a statement by the linked identity.

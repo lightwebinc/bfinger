@@ -25,7 +25,9 @@ until 1.0, a minor release may change the configuration.
   hold, or a rotation or retirement). Anything a host can bring about
   reads `unchecked` with the reason: a record or a carrier it does not
   answer, answers twice or answers with another, hosts that disagree, and
-  the bytes or the time running out.
+  the bytes or the time running out. The proof is of the record the host
+  served: a host that answers an older signed record, from before the
+  link was returned, still brings about `one-sided`.
 - A carrier of a store is asked for again, as the record is, when the
   hosts of a quorum differ in how many outputs they answer.
 - A lookup that finds the store named `links` private says so (`links`
