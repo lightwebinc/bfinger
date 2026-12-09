@@ -7,18 +7,27 @@ until 1.0, a minor release may change the configuration.
 
 ### Fixed
 
-- A link check is bounded. One check fetches at most 165,374 bytes of a
-  linked record's carriers (twice the largest `links` content) and the
-  checks of one lookup share 661,496 bytes and 30 seconds. The count is
-  taken before each fetch, so the last answer may pass it; no answer is
-  read past four times what is left plus 8,192 bytes, 669,688 bytes at
-  the most, which is also the most an answer carrying the linked record
-  itself may be. A check could fetch 16 MiB of a record a link chose, sixteen
-  times a lookup, in answers of up to 64 MiB.
-- A check that was cut off reads `unchecked` with the reason, never
-  `one-sided`: the bytes or the time ran out, or the linked record or its
-  `links` store could not be fetched. A `links` store that declares more
-  than a `links` content can hold still reads `one-sided`.
+- A link check is bounded by what it reads off the network, counted as
+  the bytes arrive from a host: connections, headers and answers, the
+  answer carrying the linked record itself among them. One check reads at
+  most 727,032 bytes (165,374 bytes of carriers, twice the largest `links`
+  content, at the four bytes of text a host may spell one in, and 65,536
+  for the rest), and the checks of one lookup read at most 2,908,128 bytes
+  between them and run for at most 30 seconds. No byte past either figure
+  is read, whatever a host sends, and a link reached with nothing left is
+  not asked about. Calls to the header source are the reader's own and are
+  not in the count. A check could fetch 16 MiB of a record a link chose,
+  sixteen times a lookup, in answers of up to 64 MiB.
+- A link reads `one-sided` only on proof: the linked identity's record
+  verified, and what it signed says the link is not returned (no `links`
+  store, a private one, one that does not name this identity, one that
+  does not follow the grammar or declares more than a `links` content can
+  hold, or a rotation or retirement). Anything a host can bring about
+  reads `unchecked` with the reason: a record or a carrier it does not
+  answer, answers twice or answers with another, hosts that disagree, and
+  the bytes or the time running out.
+- A carrier of a store is asked for again, as the record is, when the
+  hosts of a quorum differ in how many outputs they answer.
 - A lookup that finds the store named `links` private says so (`links`
   line in `-l`, `linksNote` in `-json`) instead of showing no links and
   no reason.

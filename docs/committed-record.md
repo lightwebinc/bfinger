@@ -497,11 +497,16 @@ was read from, carries a `links` store with a link whose member is `bfinger`
 and whose unit is this identity key, under any relation, and that record is neither a rotation nor a retirement.
 A reader bounds what a link can make it do: a linked record's `links` store
 is fetched only as far as a content within the grammar reaches (82,687
-bytes at most). A store of that name that declares more than that is not a
-links store, and the link reads `one-sided`. A check the reader did not
-finish, because its own allowance of bytes or time ran out or the store
-could not be fetched, says nothing of the link, and the link reads
-`unchecked`.
+bytes at most), and the reader counts what its checks read off the network.
+A link reads `one-sided` only on proof, which is the linked record verified
+and what it signed: no `links` store, a private one, one that does not name
+this identity, one that does not follow the grammar, or one that declares
+more than a links store can hold. A check that did not finish says nothing
+of the link, and the link reads `unchecked`: the reader's own allowance of
+bytes or time ran out, or a host did not answer for the record or a carrier
+of its store, answered twice, answered with another carrier, or disagreed
+with another host. A host can bring each of those about, so none of them is
+a statement by the linked identity.
 For every other
 member the rule is that application's, and a reader that does not read its
 records reports the link `unchecked`, never proven. A link names an identity

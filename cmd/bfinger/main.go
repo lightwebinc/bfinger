@@ -155,13 +155,13 @@ type global struct {
 	// wants the other identity's links and must not fetch whatever else
 	// its record names.
 	storesOnly string
-	// storeLimit, when above zero, is the most bytes this lookup fetches
-	// for stores, in place of maxStoreBytesPerRun; storeShared, when set,
-	// is what is left of a budget several lookups draw on, and each takes
-	// what it fetched from it. A link check sets both: the record it reads
-	// is one a stranger's link chose.
-	storeLimit  int
-	storeShared *int
+	// storeLimit, when above zero, is the most carrier bytes this lookup
+	// fetches for stores, in place of maxStoreBytesPerRun; wire, when
+	// set, is what the link checks of a lookup may still read off the
+	// network, and every connection this lookup makes to a host reads
+	// through it.
+	storeLimit int
+	wire       *wireBudget
 	// openKeys are the store keys the reader was handed (-open), by store
 	// name.
 	openKeys map[string]*private.Parsed

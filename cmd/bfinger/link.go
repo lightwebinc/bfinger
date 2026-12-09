@@ -36,13 +36,17 @@ const maxLinkChecks = 16
 // record is one a link chose, and a link is anybody's to write, so its
 // `links` store is fetched only as far as a store within the grammar can
 // reach: the content, and as much again for the carriers it travels in.
-// The checks of a lookup draw on one budget and one clock between them.
 const linkCheckBytes = 2 * links.MaxContent
 
-// What the checks of one lookup share; variables so that a test can run
-// them out.
+// linkCheckWire is what one check may read off the network: those carrier
+// bytes as a host may spell them, four bytes of text for one, and 64 KiB
+// for the connections and the wrapping of the answers they come in.
+const linkCheckWire = 4*linkCheckBytes + 64<<10
+
+// What the checks of one lookup share: bytes read off the network, counted
+// as they arrive, and a clock. Variables so that a test can run them out.
 var (
-	linkChecksBytes = 4 * linkCheckBytes
+	linkChecksBytes = 4 * linkCheckWire
 	linkChecksTime  = 30 * time.Second
 )
 
@@ -74,43 +78,50 @@ type fingerBacker struct {
 	g      *global
 	base   string
 	stderr *os.File
-	// left is what the checks of this lookup may still fetch.
-	left *int
+	// wire is what the checks of this lookup may still read.
+	wire *wireBudget
 }
 
+// Backs answers no only on proof: the linked identity's record verified,
+// and what it signed says the link is not returned. Whatever a host can
+// bring about by what it sends or withholds is a check that did not
+// finish, and reads unchecked.
 func (b fingerBacker) Backs(ctx context.Context, unit, identityKeyHex string) (bool, string, error) {
 	g := *b.g
 	g.cfg.Host = b.base
 	g.storesOnly = links.Store
 	g.openKeys = nil
-	g.storeLimit, g.storeShared = linkCheckBytes, b.left
+	g.storeLimit, g.wire = linkCheckBytes, b.wire
+	b.wire.begin(linkCheckWire)
 	lr, err := resolveAndVerify(ctx, &g, unit, b.stderr)
 	if err != nil {
 		return false, "", err
 	}
-	if lr.Code == verify.Error {
-		// Not a verdict on the record: it could not be read.
-		return false, "", fmt.Errorf("%w: its record: %s", errCut, lr.Reason)
-	}
 	if !lr.Code.OK() {
-		return false, fmt.Sprintf("its record is %s", lr.Code), nil
+		// No answer, two answers, a carrier withheld: a host's doing as
+		// easily as the record's, and no verdict on the link.
+		return false, "", fmt.Errorf("%w: its record is %s: %s", errCut, lr.Code, lr.Reason)
 	}
 	// A record that hands the identity on, or ends it, no longer speaks
 	// for it: the links it carried forward were its past.
 	if lr.Kind == kindName(record.KindRotate) || lr.Kind == kindName(record.KindRetire) {
 		return false, "its identity has " + lr.Kind + "d", nil
 	}
-	// A links store that was not read whole is no verdict either, unless
-	// the reason is the store's own: one that declares more than a links
-	// store can hold is not one, however much of it this reader fetched.
 	for _, st := range lr.Stores {
-		if st.Name != links.Store || st.Private || st.Code != verify.Error {
+		if st.Name != links.Store || st.Private || st.Code.OK() {
 			continue
 		}
-		if st.declared > links.MaxContent {
+		switch {
+		case st.declared > links.MaxContent:
+			// The manifest verified against the signed root: a store
+			// that declares more than a links store can hold is not
+			// one, however much of it this reader fetched.
 			return false, "its links store is larger than a links store can be", nil
+		case st.signed:
+			return false, fmt.Sprintf("its links store is %s", st.Code), nil
 		}
-		return false, "", fmt.Errorf("%w: its links store: %s", errCut, st.Reason)
+		// Not read whole, and not by anything the record signed.
+		return false, "", fmt.Errorf("%w: its links store is %s: %s", errCut, st.Code, st.Reason)
 	}
 	set, reason := storedLinks(lr)
 	if reason != "" {
@@ -170,8 +181,9 @@ func readLinks(ctx context.Context, g *global, lr *lookupResult, check bool, std
 	if reason == linksPrivate {
 		lr.LinksNote = "the store named links is private, and links are a public store"
 	}
-	left := linkChecksBytes
-	backers := map[string]backer{links.MemberBfinger: fingerBacker{g: g, base: lr.base, stderr: stderr, left: &left}}
+	wire := newWireBudget(linkChecksBytes)
+	spentReason := fmt.Sprintf("the checks of this lookup read their budget of %d bytes", linkChecksBytes)
+	backers := map[string]backer{links.MemberBfinger: fingerBacker{g: g, base: lr.base, stderr: stderr, wire: wire}}
 	if check {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, linkChecksTime)
@@ -192,6 +204,9 @@ func readLinks(ctx context.Context, g *global, lr *lookupResult, check bool, std
 			res.Reason = fmt.Sprintf("more than %d links to check", maxLinkChecks)
 		case ctx.Err() != nil:
 			res.Reason = fmt.Sprintf("the checks of this lookup took more than %s", linkChecksTime)
+		case wire.spent():
+			// Nothing left to read with: no lookup is made.
+			res.Reason = spentReason
 		default:
 			asked++
 			ok, reason, err := b.Backs(ctx, l.Unit, lr.Identity)
@@ -202,6 +217,10 @@ func readLinks(ctx context.Context, g *global, lr *lookupResult, check bool, std
 				// Whatever the check said, it said it of a lookup that
 				// was cut off.
 				res.Reason = fmt.Sprintf("the checks of this lookup took more than %s", linkChecksTime)
+			case wire.spent():
+				res.Reason = spentReason
+			case wire.left() <= 0:
+				res.Reason = fmt.Sprintf("the check read its budget of %d bytes", linkCheckWire)
 			case err != nil:
 				res.Reason = err.Error()
 			default:

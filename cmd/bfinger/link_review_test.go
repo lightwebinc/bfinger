@@ -1,14 +1,20 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"io"
+	"math"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/lightwebinc/bfinger/internal/protocol/record"
 	"github.com/lightwebinc/bfinger/internal/reader/verify"
 	"github.com/lightwebinc/bfinger/links"
 )
@@ -193,7 +199,10 @@ func twoWhoNameBack(t *testing.T) (a *e2eHome, keyB, keyC string) {
 }
 
 // A check that ran out of the bytes a lookup's checks share says nothing of
-// the link: it reads unchecked, never one-sided.
+// the link: it reads unchecked, never one-sided. The bytes are those read
+// off the network, the linked record's own answer among them, so a budget
+// too small for one answer settles no link, and a check made with nothing
+// left asks no host.
 func TestACheckCutOffByTheBudgetReadsUnchecked(t *testing.T) {
 	a, keyB, keyC := twoWhoNameBack(t)
 	_, lr := a.lookupJSON()
@@ -202,28 +211,49 @@ func TestACheckCutOffByTheBudgetReadsUnchecked(t *testing.T) {
 			t.Fatalf("with the whole budget: %+v", l)
 		}
 	}
-
-	// One byte: the one fetch of the first check spends it, within what
-	// one answer may be, and the second check has nothing to fetch with.
 	was := linkChecksBytes
-	linkChecksBytes = 1
 	defer func() { linkChecksBytes = was }()
+
+	// Too little for the first record's answer: both read unchecked,
+	// and the second is not asked about at all.
+	linkChecksBytes = 64
+	a.host.Asked = nil
 	_, lr = a.lookupJSON()
 	if len(lr.Links) != 2 {
 		t.Fatalf("%d link(s)", len(lr.Links))
 	}
-	if l := lr.Links[0]; l.State != linkTwoSided {
-		t.Fatalf("the check the budget reached: %s %q", l.State, l.Reason)
+	for _, l := range lr.Links {
+		if l.State != linkUnchecked || !strings.Contains(l.Reason, "budget") {
+			t.Fatalf("a check on 64 bytes: %s %q", l.State, l.Reason)
+		}
+	}
+	if n := a.host.Asked[lr.Links[1].Unit]; n != 0 {
+		t.Fatalf("the host was asked %d time(s) about a link there was nothing left to check with", n)
+	}
+
+	// Enough for one check and not for two: the first is settled, the
+	// second cut.
+	for linkChecksBytes = 512; ; linkChecksBytes += linkChecksBytes / 8 {
+		if linkChecksBytes > was {
+			t.Fatal("no budget settles the first check alone")
+		}
+		_, lr = a.lookupJSON()
+		if lr.Links[0].State == linkTwoSided {
+			break
+		}
+		if l := lr.Links[0]; l.State != linkUnchecked || !strings.Contains(l.Reason, "budget") {
+			t.Fatalf("a check cut by %d bytes: %s %q", linkChecksBytes, l.State, l.Reason)
+		}
 	}
 	if l := lr.Links[1]; l.State != linkUnchecked || !strings.Contains(l.Reason, "budget") {
 		t.Fatalf("the check the budget did not reach: %s %q", l.State, l.Reason)
 	}
 }
 
-// A store refused on its declared size only because the lookup had no room
-// left for it is a cut check; one refused with the whole allowance left is
-// the store's own fault (TestALinkCheckDoesNotFetchAnOversizedStore).
-func TestAStoreDeclaredPastWhatIsLeftReadsUnchecked(t *testing.T) {
+// A good links store larger than what the lookup has left to read is a cut
+// check; one that declares more than a links store can hold is the store's
+// own fault (TestALinkCheckDoesNotFetchAnOversizedStore).
+func TestAStorePastWhatIsLeftReadsUnchecked(t *testing.T) {
 	a := newE2EHome(t)
 	b := a.peer()
 	b.must("fund", "-blocks", "102")
@@ -258,8 +288,142 @@ func TestAStoreDeclaredPastWhatIsLeftReadsUnchecked(t *testing.T) {
 	defer func() { linkChecksBytes = was }()
 	_, lr = a.lookupJSON()
 	l := linkNamed(lr, "knows bfinger:"+keyB)
-	if l == nil || l.State != linkUnchecked || !strings.Contains(l.Reason, "its links store") {
-		t.Fatalf("a store declared past what is left: %s %q", l.State, l.Reason)
+	if l == nil || l.State != linkUnchecked || !strings.Contains(l.Reason, "budget") {
+		t.Fatalf("a store past what is left: %s %q", l.State, l.Reason)
+	}
+}
+
+// What a host sends or withholds is no proof of anything: a linked record
+// the host answers nothing for, or twice, or with another carrier, reads
+// unchecked, and so does its links store. Only what the record signed
+// makes a link one-sided.
+func TestWhatAHostCanDoReadsUnchecked(t *testing.T) {
+	a, keyB, keyC := twoWhoNameBack(t)
+	other := func(h *fakeHost, identity string) map[string]any {
+		return map[string]any{"beef": h.carriers[h.current[identity]], "outputIndex": 0}
+	}
+	cases := map[string]func(h *fakeHost, identity, carrier string, outs []map[string]any) []map[string]any{
+		"no record": func(_ *fakeHost, _, carrier string, outs []map[string]any) []map[string]any {
+			if carrier == "" {
+				return nil
+			}
+			return outs
+		},
+		"the record twice over": func(_ *fakeHost, _, carrier string, outs []map[string]any) []map[string]any {
+			if carrier == "" {
+				return append(outs, outs...)
+			}
+			return outs
+		},
+		"no links carrier": func(_ *fakeHost, _, carrier string, outs []map[string]any) []map[string]any {
+			if carrier != "" {
+				return nil
+			}
+			return outs
+		},
+		"two links carriers": func(h *fakeHost, identity, carrier string, outs []map[string]any) []map[string]any {
+			if carrier != "" {
+				return append(outs, other(h, identity))
+			}
+			return outs
+		},
+		"another carrier": func(h *fakeHost, identity, carrier string, outs []map[string]any) []map[string]any {
+			if carrier != "" {
+				return []map[string]any{other(h, identity)}
+			}
+			return outs
+		},
+	}
+	for name, tamper := range cases {
+		a.host.Tamper = func(h *fakeHost, identity, carrier string, outs []map[string]any) []map[string]any {
+			if identity != keyB {
+				return outs
+			}
+			return tamper(h, identity, carrier, outs)
+		}
+		_, lr := a.lookupJSON()
+		if l := linkNamed(lr, "knows bfinger:"+keyB); l == nil || l.State != linkUnchecked {
+			t.Fatalf("%s: %+v", name, l)
+		}
+		if l := linkNamed(lr, "knows bfinger:"+keyC); l == nil || l.State != linkTwoSided {
+			t.Fatalf("%s, the record the host left alone: %+v", name, l)
+		}
+	}
+	a.host.Tamper = nil
+}
+
+// A host that wraps its answers in more than one answer may be is cut off
+// at the bound, and what was read of it counts against the lookup: with
+// less than that for the whole lookup, the next link is not asked about.
+func TestAPaddedAnswerStopsAtTheBound(t *testing.T) {
+	a, _, _ := twoWhoNameBack(t)
+	_, lr := a.lookupJSON()
+	// The checks run in the order the content lists the links.
+	first, second := lr.Links[0].Unit, lr.Links[1].Unit
+	a.host.Pad = map[string]int{first: 4 * linkCheckWire}
+	defer func() { a.host.Pad = nil }()
+	_, lr = a.lookupJSON()
+	if l := lr.Links[0]; l.State != linkUnchecked || !strings.Contains(l.Reason, "exceeds the bound") {
+		t.Fatalf("a check of a padded answer: %s %q", l.State, l.Reason)
+	}
+	if l := lr.Links[1]; l.State != linkTwoSided {
+		t.Fatalf("the check after it, with the lookup's budget still there: %s %q", l.State, l.Reason)
+	}
+
+	was := linkChecksBytes
+	linkChecksBytes = int(answerBytes(linkCheckBytes)) - 1
+	defer func() { linkChecksBytes = was }()
+	a.host.Asked = nil
+	_, lr = a.lookupJSON()
+	for _, l := range lr.Links {
+		if l.State != linkUnchecked || !strings.Contains(l.Reason, "budget") {
+			t.Fatalf("with less than one answer for the lookup: %s %q", l.State, l.Reason)
+		}
+	}
+	if n := a.host.Asked[second]; n != 0 {
+		t.Fatalf("the host was asked %d time(s) with the budget gone", n)
+	}
+}
+
+// The budget is kept where the bytes arrive: a connection yields no byte
+// past it, whatever the answer's length.
+func TestTheWireBudgetReadsNoByteItDoesNotHave(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(bytes.Repeat([]byte("x"), 1<<20))
+	}))
+	defer srv.Close()
+	w := newWireBudget(10000)
+	w.begin(4000)
+	resp, err := w.client().Get(srv.URL)
+	if err == nil {
+		_, err = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+	}
+	if err == nil || !strings.Contains(err.Error(), "budget") {
+		t.Fatalf("a megabyte read on 4,000 bytes: %v", err)
+	}
+	if left, total := w.left(), w.total.Load(); left != 0 || total != 6000 {
+		t.Fatalf("after the check's 4,000 bytes: check %d, lookup %d", left, total)
+	}
+	w.begin(linkCheckWire)
+	if resp, err := w.client().Get(srv.URL); err == nil {
+		_, _ = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+	}
+	if total := w.total.Load(); total != 0 || !w.spent() {
+		t.Fatalf("after the lookup's 10,000 bytes: %d", total)
+	}
+}
+
+// A sum of declared sizes past what a count holds is past any bound, not
+// a small number.
+func TestDeclaredSizesDoNotWrap(t *testing.T) {
+	sr := storeResult{}
+	man := &record.Manifest{Members: []record.Member{{Size: math.MaxUint64}, {Size: 2}}}
+	readMembers(&sr, links.Store, man, &verify.StoreResult{Code: verify.Verified},
+		func([32]byte) ([]verify.Item, []string, error) { t.Fatal("fetched"); return nil, nil, nil }, nil, 0)
+	if sr.declared != math.MaxUint64 || sr.Code != verify.Error {
+		t.Fatalf("declared %d, %s", sr.declared, sr.Code)
 	}
 }
 

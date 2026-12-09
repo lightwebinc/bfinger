@@ -10,6 +10,7 @@ import (
 	"flag"
 	"fmt"
 	"github.com/lightwebinc/bfinger/internal/protocol/private"
+	"math"
 	"net/http"
 	"os"
 	"sort"
@@ -181,6 +182,10 @@ type storeResult struct {
 	// declared is what a manifest says its members hold, in bytes, when
 	// the store has one.
 	declared uint64
+	// signed is set on a result that follows from what the identity
+	// signed and nothing a host sent or withheld: a host cannot bring it
+	// about, so it is a statement about the record.
+	signed bool
 }
 
 // readStores fetches and verifies every store the verified record links, at
@@ -204,15 +209,8 @@ func readStores(ctx context.Context, g *global, hs *hostset.Client, base string,
 	if g.storeLimit > 0 && g.storeLimit < limit {
 		limit = g.storeLimit
 	}
-	if g.storeShared != nil && *g.storeShared < limit {
-		limit = max(*g.storeShared, 0)
-	}
 	held := limit < maxStoreBytesPerRun
-	start := maxStoreBytesPerRun - limit
-	spent := start
-	if g.storeShared != nil {
-		defer func() { *g.storeShared -= spent - start }()
-	}
+	spent := maxStoreBytesPerRun - limit
 	type cacheKey struct {
 		under string
 		c     [32]byte
@@ -236,11 +234,29 @@ func readStores(ctx context.Context, g *global, hs *hostset.Client, base string,
 			// lookup's own, and its fetches come one after another.
 			hs.MaxBody = answerBytes(maxStoreBytesPerRun - spent)
 		}
-		answers, err := lookup.Query(ctx, hs, base, lookup.CarrierQuestion(under, c))
-		if err != nil {
-			return nil, nil, err
+		var (
+			items    []verify.Item
+			agreeing []string
+		)
+		// A host a few seconds behind answers fewer outputs than its
+		// sibling, as for the record itself: asked again before it is
+		// judged.
+		for attempt := 0; ; attempt++ {
+			g.capAnswer(hs)
+			answers, err := lookup.Query(ctx, hs, base, lookup.CarrierQuestion(under, c))
+			if err != nil {
+				return nil, nil, err
+			}
+			items, agreeing = agree(answers)
+			if items != nil || attempt >= deliveryRetries || !countsDiffer(answers) {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				return nil, nil, ctx.Err()
+			case <-time.After(deliveryWait):
+			}
 		}
-		items, agreeing := agree(answers)
 		if items == nil {
 			return nil, agreeing, errHostsDisagree
 		}
@@ -271,18 +287,18 @@ func readStores(ctx context.Context, g *global, hs *hostset.Client, base string,
 		case errors.Is(err, verify.ErrNoHead):
 			// Committed to and not linked: there is nothing to ask a host
 			// for, which is the publisher's choice rather than a fault.
-			sr.Code, sr.Reason = verify.NoToken, err.Error()
+			sr.Code, sr.Reason, sr.signed = verify.NoToken, err.Error(), true
 			out = append(out, sr)
 			continue
 		case err != nil:
 			// A ref inconsistent with itself. Reporting this as NO-TOKEN
 			// would blame a host for a record the publisher signed.
-			sr.Code, sr.Reason = verify.RefusedDecode, err.Error()
+			sr.Code, sr.Reason, sr.signed = verify.RefusedDecode, err.Error(), true
 			out = append(out, sr)
 			continue
 		}
 		if ref.Count > record.MaxMembers {
-			sr.Code = verify.RefusedDecode
+			sr.Code, sr.signed = verify.RefusedDecode, true
 			sr.Reason = fmt.Sprintf("store commits to %d members, more than a manifest may hold", ref.Count)
 			out = append(out, sr)
 			continue
@@ -346,6 +362,11 @@ func readMembers(sr *storeResult, name string, man *record.Manifest, res *verify
 	// rather than after most of it is down.
 	var declared uint64
 	for _, mem := range man.Members {
+		if declared+mem.Size < declared {
+			// Past what a count can hold is past any bound.
+			declared = math.MaxUint64
+			break
+		}
 		declared += mem.Size
 	}
 	sr.declared = declared
@@ -369,12 +390,14 @@ func readMembers(sr *storeResult, name string, man *record.Manifest, res *verify
 		v, ok := body.Get(name)
 		text, isText := v.(string)
 		if !ok || !isText {
-			sr.Code = verify.RefusedDecode
+			// The member verified as the carrier the manifest names, so
+			// what it carries is the publisher's.
+			sr.Code, sr.signed = verify.RefusedDecode, true
 			sr.Reason = fmt.Sprintf("member %d does not carry a %q field", i+1, name)
 			break
 		}
 		if uint64(len(text)) != mem.Size {
-			sr.Code = verify.RefusedCommit
+			sr.Code, sr.signed = verify.RefusedCommit, true
 			sr.Reason = fmt.Sprintf("member %d is %d bytes, the manifest says %d", i+1, len(text), mem.Size)
 			break
 		}
@@ -497,6 +520,18 @@ const maxStoreBytesPerRun = 16 << 20
 // bytes at most for one, and what it wraps them in.
 func answerBytes(left int) int64 { return 4*int64(max(left, 0)) + 8<<10 }
 
+// capAnswer holds the next answer hs reads to what the link checks of this
+// lookup may still read. The connection refuses a byte past it whatever
+// this says; saying it makes the refusal the client's own error.
+func (g *global) capAnswer(hs *hostset.Client) {
+	if g.wire == nil {
+		return
+	}
+	if left := max(g.wire.left(), 1); hs.MaxBody <= 0 || left < hs.MaxBody {
+		hs.MaxBody = left
+	}
+}
+
 // errHostsDisagree is the one fetch failure that is a verdict rather than a
 // transport problem, so it keeps its own refusal code.
 var errHostsDisagree = errors.New("hosts disagree")
@@ -615,6 +650,10 @@ func resolveAndVerify(ctx context.Context, g *global, acctArg string, stderr *os
 		// stranger's link chose, and a record is two carriers.
 		hs.MaxBody = answerBytes(g.storeLimit)
 	}
+	if g.wire != nil {
+		// And every byte it reads off the network is counted.
+		hs.HTTP = g.wire.client()
+	}
 	var (
 		answers  []lookup.HostAnswer
 		items    []verify.Item
@@ -622,6 +661,7 @@ func resolveAndVerify(ctx context.Context, g *global, acctArg string, stderr *os
 		err      error
 	)
 	for attempt := 0; ; attempt++ {
+		g.capAnswer(hs)
 		answers, err = lookup.Query(ctx, hs, base, lookup.FingerQuestion(keyBytes))
 		if err != nil {
 			return nil, fmt.Errorf("lookup at %s: %w", base, err)
@@ -675,6 +715,13 @@ func resolveAndVerify(ctx context.Context, g *global, acctArg string, stderr *os
 	// 6. Verify.
 	tracker := g.headers()
 	tracker.Timeout = g.cfg.Timeout
+	if dl, ok := ctx.Deadline(); ok {
+		// A lookup under a clock asks its header source under the
+		// same one: each call carries ctx, and none waits past it.
+		if rest := time.Until(dl); tracker.Timeout <= 0 || rest < tracker.Timeout {
+			tracker.Timeout = max(rest, time.Millisecond)
+		}
+	}
 	res := verify.Verify(ctx, items, verify.Options{Tracker: tracker, Identity: identity, Pin: pin, Now: time.Now()})
 	lr.res = res
 	lr.Code, lr.Reason, lr.Steps = res.Code, res.Reason, res.Steps

@@ -45,6 +45,13 @@ type fakeHost struct {
 	// Submitted counts every POST /submit, Down refuses them all with 503.
 	Submitted int
 	Down      bool
+	// Asked counts the lookups answered, by identity key. Tamper, when
+	// set, rewrites an answer's outputs before they are sent (carrier is
+	// empty for a record question), and Pad adds that many bytes of
+	// wrapping to an answer about the identity it names.
+	Asked  map[string]int
+	Tamper func(h *fakeHost, identity, carrier string, outs []map[string]any) []map[string]any
+	Pad    map[string]int
 }
 
 func newFakeHost(t *testing.T) *fakeHost {
@@ -198,10 +205,21 @@ func (h *fakeHost) lookup(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if h.Asked == nil {
+		h.Asked = map[string]int{}
+	}
+	h.Asked[idHex]++
+	if h.Tamper != nil {
+		outs = h.Tamper(h, idHex, q.Query.Carrier, outs)
+	}
 	if outs == nil {
 		outs = []map[string]any{}
 	}
-	_ = json.NewEncoder(w).Encode(map[string]any{"type": "output-list", "outputs": outs})
+	answer := map[string]any{"type": "output-list", "outputs": outs}
+	if n := h.Pad[idHex]; n > 0 {
+		answer["pad"] = strings.Repeat("p", n)
+	}
+	_ = json.NewEncoder(w).Encode(answer)
 }
 
 // e2eHome is a home on a regtest chain the test runs: the chain is the
