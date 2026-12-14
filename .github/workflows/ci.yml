@@ -27,7 +27,7 @@ jobs:
         with:
           # The Dockerfile builder (golang:1.27-alpine) toolchain, which may
           # lead the go.mod version, so CI tests the stdlib that ships.
-          go-version: "1.27.4"
+          go-version: "1.27.5"
       - name: gofmt
         run: test -z "$(gofmt -l .)"
       - name: vet
@@ -65,7 +65,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version: "1.27.4"
+          go-version: "1.27.5"
           # Its own cache: the default key is the root go.sum's.
           cache-dependency-path: tools/walletd/go.sum
       - name: gofmt
