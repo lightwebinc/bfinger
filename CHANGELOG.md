@@ -3,6 +3,16 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org);
 until 1.0, a minor release may change the configuration.
 
+## Unreleased
+
+### Changed
+
+- `deploy/engine`: the Go host image builds overlay-engine v0.31.0 (was
+  v0.30.1). The finger module inside is bfinger v0.12.0. The host recovers
+  a panic in a module, budgets `POST /submit` per client and runs catch-up
+  rounds concurrently; the new settings and their defaults are in
+  overlay-engine's configuration.
+
 ## 0.12.0 - 2026-12-15
 
 ### Changed
