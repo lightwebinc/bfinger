@@ -143,7 +143,7 @@ which can be older than `<version>`. The image says what it holds:
 
 ```console
 $ docker image inspect --format '{{json .Config.Labels}}' registry.example.com/finger-host@sha256:<the digest>
-{"io.github.lightwebinc.bfinger.version":"0.11.1","io.github.lightwebinc.bheader.version":"v0.1.2","io.github.lightwebinc.overlay-engine.version":"v0.30.1",...}
+{"io.github.lightwebinc.bfinger.version":"0.11.1","io.github.lightwebinc.bheader.version":"v0.1.3","io.github.lightwebinc.overlay-engine.version":"v0.30.1",...}
 $ docker compose logs host | grep 'finger module mounted'      # build="github.com/lightwebinc/bfinger v0.11.0"
 ```
 
