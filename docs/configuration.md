@@ -76,7 +76,7 @@ settlement leg and fee policy.
 | Key | Flag | Default | Meaning |
 | --- | --- | --- | --- |
 | `home` | `-home` | `~/.bfinger` | the state directory: pin store, identity, wallet, state, journal |
-| `host_id` | `-host-id` | none | this host's identity for the home's lease ([owner-flow.md](owner-flow.md#one-host-at-a-time)), in place of the machine identifier and host name: for a host with no lasting identity of its own, above all a container. Keep it the same across restarts and different between instances. Hashed before it is written |
+| `host_id` | `-host-id` | none | this host's identity for the home's lease ([owner-flow.md](owner-flow.md#one-host-at-a-time)), in place of the machine identifier and host name: for a host with no lasting identity of its own, above all a container. Keep it the same across restarts and different between instances. Hashed before it is written. Set it in the environment (`BFINGER_HOST_ID`) or a config file outside the home, never in the home's own `config`: that file moves with the home, so two hosts would read as one and the lease would refuse neither |
 | `host` | `-host` | none | the overlay host to look up at. Unset, the domain's manifest names it (`ls_finger`). Required to look up by identity key |
 | `header_url` | `-header-url` | `woc:<network>` on `main` and `test`; none on `regtest` | the header source every proof is checked against (see [Header sources](#header-sources)). Needed by lookups, `verify`, `keys verify`, `receive`, `fund -txid`, and a publisher without a node |
 | `network` | none | `main` | `main`, `test` or `regtest` (any private chain). Sets the proof-of-work floor and the fund address prefix. A `woc:` source must name the same network |

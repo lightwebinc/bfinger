@@ -100,7 +100,11 @@ A host with no lasting identity of its own, above all a container (a new
 host name each time it is made), sets `host_id` (`-host-id`,
 `BFINGER_HOST_ID`) to a value that stays the same across restarts. A lease
 taken under a `host_id` is that identity's alone, so the first run with a
-new or changed `host_id` takes the lease with `-take-lease`.
+new or changed `host_id` takes the lease with `-take-lease`. Set it in the
+environment (`BFINGER_HOST_ID`, as the env file does) or in a config file
+outside the home, never in the home's own `config`: that file moves with the
+home, so every host that took the home would carry the same `host_id`, read
+as one host, and the lease would refuse none of them.
 
 The lease is a record, not an arbiter: two hosts that start on a home with
 no lease in the same moment can both succeed, and on a tree that is copied
