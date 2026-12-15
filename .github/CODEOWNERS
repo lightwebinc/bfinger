@@ -1,2 +1,8 @@
+# Code that moves money (builds or signs a spend, or decides who is paid)
+# is reviewed by the second owner; the last matching line decides.
 # Every change is reviewed by the maintainer.
 * @jefflightweb
+
+/cmd/bfinger/pay.go @lightweb-inc
+/internal/protocol/mint/ @lightweb-inc
+/internal/publisher/bwallet/ @lightweb-inc
