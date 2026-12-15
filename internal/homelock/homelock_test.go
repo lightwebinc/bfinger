@@ -47,8 +47,8 @@ func TestWait(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := Lock(ctx, home, Options{Wait: time.Minute}); !errors.Is(err, ErrInUse) {
-		t.Fatalf("Lock with an ended context: %v, want ErrInUse", err)
+	if _, err := Lock(ctx, home, Options{Wait: time.Minute}); !errors.Is(err, context.Canceled) || errors.Is(err, ErrInUse) {
+		t.Fatalf("Lock with an ended context: %v, want context.Canceled", err)
 	}
 	go func() {
 		time.Sleep(100 * time.Millisecond)

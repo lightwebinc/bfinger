@@ -39,7 +39,8 @@ type Options struct {
 
 // Lock takes the home for this process. The returned function releases it
 // and may be called more than once. A home another process holds is
-// ErrInUse, after Options.Wait or when ctx ends. A home that does not exist
+// ErrInUse once Options.Wait has passed; when ctx ends first, the error is
+// ctx's, not ErrInUse. A home that does not exist
 // is the file system's error (fs.ErrNotExist): Lock creates the lock file,
 // never the directory.
 func Lock(ctx context.Context, home string, opt Options) (unlock func(), err error) {
@@ -68,7 +69,7 @@ func Lock(ctx context.Context, home string, opt Options) (unlock func(), err err
 		select {
 		case <-ctx.Done():
 			_ = f.Close()
-			return nil, held
+			return nil, fmt.Errorf("homelock: waiting for the home %s, which another process holds: %w", home, ctx.Err())
 		case <-time.After(poll):
 		}
 	}

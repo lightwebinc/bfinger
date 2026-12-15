@@ -44,7 +44,12 @@ func (g *global) lockFor(ctx context.Context, cmd string, args []string) (func()
 	}
 	if cmd == "init" {
 		// init is the command that makes the home, and two of them at
-		// once must not each make an identity in it.
+		// once must not each make an identity in it. It takes no
+		// arguments, and says so before it makes anything: a mistyped
+		// command line must not leave a directory behind.
+		if len(args) != 0 {
+			return nil, usage("init takes no arguments (bfinger init -h)")
+		}
 		if err := os.MkdirAll(g.cfg.Home, 0o700); err != nil {
 			return nil, err
 		}

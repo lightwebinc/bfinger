@@ -22,7 +22,12 @@ const serveWalletHelp = `usage: bfinger serve-wallet [-listen 127.0.0.1:3301]
 Serve this home's embedded wallet over the BRC-100 wallet wire, on loopback
 only, so a home configured with wallet = wire can sign through it. It is the
 stand-in for a real BRC-100 wallet: the same interface and the same wire, with
-this tool's own key behind it. It runs until interrupted and publishes nothing.`
+this tool's own key behind it. It runs until interrupted and publishes nothing.
+
+It holds this home for as long as it runs: every other command that spends
+from this home or writes it is refused meanwhile (lookups, verify, keys,
+doctor and domain-docs are not). The home that signs through it is another
+home, with wallet = wire.`
 
 func cmdServeWallet(ctx context.Context, g *global, args []string, stdout, stderr *os.File) error {
 	if helped(args, stdout, serveWalletHelp) {

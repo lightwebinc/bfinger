@@ -158,6 +158,21 @@ func TestHomeIsLockedOneCommandAtATime(t *testing.T) {
 // answered as before, and leaves no directory behind; init is what makes one.
 func TestLockDoesNotMakeAHome(t *testing.T) {
 	home := filepath.Join(t.TempDir(), "absent")
+	// init with anything after it is refused before the home is made.
+	for _, args := range [][]string{{"init", "now"}, {"init", "-yes"}} {
+		if code, _, errOut := bf(t, home, args...); code != 2 || !strings.Contains(errOut, "init takes no arguments") {
+			t.Errorf("bfinger %s: exit %d: %s", strings.Join(args, " "), code, errOut)
+		}
+		if _, err := os.Stat(home); err == nil {
+			t.Fatalf("bfinger %s made the home", strings.Join(args, " "))
+		}
+	}
+	if code, out, _ := bf(t, home, "init", "-h"); code != 0 || !strings.Contains(out, "usage: bfinger init") {
+		t.Errorf("init -h: exit %d: %s", code, out)
+	}
+	if _, err := os.Stat(home); err == nil {
+		t.Fatal("init -h made the home")
+	}
 	if code, _, errOut := bf(t, home, "inbox"); code == 0 || strings.Contains(errOut, "lock") {
 		t.Errorf("inbox with no home: exit %d: %s", code, errOut)
 	}

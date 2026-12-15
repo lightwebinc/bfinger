@@ -15,6 +15,20 @@ until 1.0, a minor release may change the configuration.
   whole, and one would put back coin the other spent. Lookups, `verify`
   and `keys` take no lock. The lock is per host: do not use one home from
   two hosts at once.
+- `serve-wallet` holds its home for as long as it runs; that home's other
+  owner commands are refused meanwhile.
+
+### Fixed
+
+- Concurrent writers of the pin store no longer lose each other's pins.
+  A lookup, `keys trust` and `keys forget` each saved the list they had
+  read earlier, so the last one to save dropped what the others wrote, and
+  could make a retired key active again. A pin is now written under a lock
+  on `known_keys.lock`, to the store as it is at that moment. A lookup
+  whose address was retired, rotated, forgotten or pinned to another key
+  while it ran writes nothing and exits 2, saying to run it again.
+- `init` with arguments is refused (exit 2) before the home is created; it
+  used to ignore them.
 
 ## 0.11.0 - 2026-12-09
 

@@ -1089,7 +1089,9 @@ flags; `receive -h` prints its usage.
 ## 30. `serve-wallet`
 
 Serves this home's embedded wallet over the BRC-100 wallet wire, on loopback
-only, for a home with `wallet = wire`. Runs until interrupted.
+only, for a home with `wallet = wire`. Runs until interrupted, and holds this
+home for as long: its other commands that spend or write are refused
+meanwhile ([owner-flow.md](owner-flow.md#one-command-at-a-time)).
 
 ```console
 $ bfinger serve-wallet
