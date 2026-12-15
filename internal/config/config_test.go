@@ -160,6 +160,24 @@ func TestHostIDInHomeConfigRefused(t *testing.T) {
 	if !errors.Is(err, ErrHostIDInHome) || !strings.Contains(err.Error(), "BFINGER_HOST_ID") || !strings.Contains(err.Error(), "-host-id") {
 		t.Fatalf("host_id in the home's config: %v", err)
 	}
+	// The environment or a flag over the home's file is the value used,
+	// so it is taken.
+	envB := func(k string) string {
+		if k == "BFINGER_HOST_ID" {
+			return "instance-b"
+		}
+		return ""
+	}
+	if c, err := Load(in, envB); err != nil || c.HostID != "instance-b" || c.CheckHostID() != nil {
+		t.Fatalf("BFINGER_HOST_ID over the home's config: %+v %v %v", c.HostID, err, c.CheckHostID())
+	}
+	if c, err := c.Apply(map[string]string{"host_id": "instance-c"}); err != nil || c.HostID != "instance-c" || c.CheckHostID() != nil {
+		t.Fatalf("-host-id over the home's config: %+v %v %v", c.HostID, err, c.CheckHostID())
+	}
+	// Another key from a flag leaves the file's host_id refused.
+	if c, err := c.Apply(map[string]string{"timeout": "5s"}); err != nil || !errors.Is(c.CheckHostID(), ErrHostIDInHome) {
+		t.Fatalf("a flag that is not host_id: %v %v", err, c.CheckHostID())
+	}
 	if c, err = Load(out, noEnv); err != nil || c.HostID != "instance-a" || c.CheckHostID() != nil {
 		t.Fatalf("host_id in a config outside the home: %+v %v %v", c.HostID, err, c.CheckHostID())
 	}

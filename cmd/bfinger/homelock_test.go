@@ -249,4 +249,18 @@ func TestHostIDInHomeConfigRefused(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(home, "identity.json")); err == nil {
 		t.Fatal("init ran with host_id in the home's config")
 	}
+
+	// -host-id, then BFINGER_HOST_ID, over the file: the value used is not
+	// the file's, so the command runs.
+	stdout, _ = tempFile(t)
+	stderr, readErr = tempFile(t)
+	if code := run([]string{"-config", cfg, "-home", home, "-host-id", "instance-b", "init"}, stdout, stderr); code != 0 {
+		t.Fatalf("-host-id over the home's config: exit %d: %s", code, readErr())
+	}
+	t.Setenv("BFINGER_HOST_ID", "instance-b")
+	stdout, _ = tempFile(t)
+	stderr, readErr = tempFile(t)
+	if code := run([]string{"-config", cfg, "-home", home, "init"}, stdout, stderr); code != 0 {
+		t.Fatalf("BFINGER_HOST_ID over the home's config: exit %d: %s", code, readErr())
+	}
 }

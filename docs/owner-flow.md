@@ -105,7 +105,8 @@ environment (`BFINGER_HOST_ID`, as the env file does) or in a config file
 outside the home, never in the home's own `config`: that file moves with the
 home, so every host that took the home would carry the same `host_id`, read
 as one host, and the lease would refuse none of them. bfinger refuses a
-`host_id` in the home's config (exit 2).
+`host_id` in the home's config (exit 2) unless `BFINGER_HOST_ID` or
+`-host-id` replaces it.
 
 The lease is a record, not an arbiter: two hosts that start on a home with
 no lease in the same moment can both succeed, and on a tree that is copied

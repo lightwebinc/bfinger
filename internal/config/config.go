@@ -228,13 +228,19 @@ func Load(path string, getenv func(string) string) (Config, error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return c, err
 	}
-	if _, set := vals["host_id"]; set {
-		c.HostIDFile = path
-	}
+	_, fromFile := vals["host_id"]
 	for _, k := range Keys {
 		if v := getenv("BFINGER_" + strings.ToUpper(k)); v != "" {
 			vals[k] = v
+			if k == "host_id" {
+				fromFile = false
+			}
 		}
+	}
+	if fromFile {
+		// Only the value used is checked: one the environment replaced
+		// is not.
+		c.HostIDFile = path
 	}
 	return c.apply(vals)
 }
@@ -272,7 +278,14 @@ func inside(path, dir string) bool {
 
 // Apply sets the given keys, the same way for a file, the environment or
 // flags, so all three agree on parsing.
-func (c Config) Apply(vals map[string]string) (Config, error) { return c.apply(vals) }
+// A host_id given here replaces the file's, so the file's is no longer
+// the one used and CheckHostID has nothing to refuse.
+func (c Config) Apply(vals map[string]string) (Config, error) {
+	if _, set := vals["host_id"]; set {
+		c.HostIDFile = ""
+	}
+	return c.apply(vals)
+}
 
 func (c Config) apply(vals map[string]string) (Config, error) {
 	for k, v := range vals {
