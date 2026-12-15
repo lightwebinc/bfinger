@@ -32,7 +32,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
       github.com/lightwebinc/overlay-engine/cmd/overlay-engine@${ENGINE_VERSION}; \
     go install -ldflags "-s -w" \
       github.com/lightwebinc/bheader/cmd/bheaderd@${BHEADER_VERSION}; \
-    mkdir -p /out /doc/overlay-engine /doc/bheader /state/overlay-engine /state/bheader; \
+    mkdir -p /out /doc/overlay-engine /doc/bheader /state/overlay-engine /state/backup /state/bheader; \
     find /go/bin -type f \( -name overlay-engine -o -name bheaderd \) -exec cp {} /out/ \; ; \
     test -x /out/overlay-engine; test -x /out/bheaderd; \
     mod=/go/pkg/mod/github.com/lightwebinc; \
@@ -49,10 +49,25 @@ COPY --from=builder /out/ /usr/local/bin/
 # their dependencies.
 COPY --from=builder /doc/ /usr/share/doc/
 # The state directories exist in the image, owned by the user the commands
-# run as, so a new named volume mounted on either starts writable.
+# run as, so a new named volume mounted on any of them starts writable.
 COPY --from=builder --chown=65532:65532 --chmod=0700 /state/overlay-engine /var/lib/overlay-engine
+COPY --from=builder --chown=65532:65532 --chmod=0700 /state/backup /var/lib/overlay-engine-backup
 COPY --from=builder --chown=65532:65532 --chmod=0700 /state/bheader /var/lib/bheader
 USER 65532:65532
+
+# What the image holds, readable with `docker image inspect`: VERSION is the
+# bfinger release the image was published for (it names this Dockerfile and
+# compose file, not the module inside), then the two releases built in.
+ARG VERSION=dev
+ARG ENGINE_VERSION=v0.30.1
+ARG BHEADER_VERSION=v0.1.2
+LABEL org.opencontainers.image.title="finger-host (overlay-engine)" \
+      org.opencontainers.image.source="https://github.com/lightwebinc/bfinger" \
+      org.opencontainers.image.licenses="Apache-2.0" \
+      org.opencontainers.image.version="${VERSION}-engine" \
+      io.github.lightwebinc.bfinger.version="${VERSION}" \
+      io.github.lightwebinc.overlay-engine.version="${ENGINE_VERSION}" \
+      io.github.lightwebinc.bheader.version="${BHEADER_VERSION}"
 
 # No EXPOSE: the compose file publishes neither command; Caddy fronts the
 # host and nothing outside the project reaches the header daemon.

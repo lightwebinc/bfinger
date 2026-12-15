@@ -24,9 +24,15 @@
 # the engine's /admin routes answer callers inside its own container only.
 #
 # Optional: NETWORK (main or test; default main); SYNC_PEERS (hosts to catch
-# up from, https://other-host.example.net) with SYNC_ALLOW (the addresses
-# those hosts call from, space-separated, which alone may ask this host for
-# its objects); STORE_CACHE_MB (default 64, for a 1 GiB server).
+# up from, https://other-host.example.net) with SYNC_ALLOW (the IPv4
+# addresses those hosts call from, space-separated, which alone may ask this
+# host for its objects); STORE_CACHE_MB (default 64, for a 1 GiB server).
+#
+# Catch-up between hosts works over IPv4 only. Docker hands an inbound IPv6
+# connection to Caddy through its own proxy, so Caddy sees the bridge
+# gateway, not the peer: an IPv6 peer never matches SYNC_ALLOW and is
+# answered 403. Never list a private or gateway address in SYNC_ALLOW: it
+# would admit every IPv6 caller.
 # ./site holds what `bfinger domain-docs` writes; create it before the first
 # start. See docs/self-host.md.
 
@@ -48,6 +54,13 @@ services:
       HEADER_SOURCES: ${HEADER_SOURCES:?set HEADER_SOURCES, e.g. bulk=https://bulk.example.net/blockheaders,chaintracks=https://headers.example.net/chaintracks/v2}
     volumes:
       - headers:/var/lib/bheader
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     # Answers once the chain has passed the release's last checkpoint; a
     # first start reads every header first, which the start period allows.
     healthcheck:
@@ -69,7 +82,10 @@ services:
       OVERLAY_PORT: "8280"
       OVERLAY_STORE_INDEX: pebble:///var/lib/overlay-engine/index
       OVERLAY_STORE_BLOBS: file:///var/lib/overlay-engine/blobs
-      OVERLAY_STORE_BACKUP_DIR: /var/lib/overlay-engine/backup
+      # Checkpoints go to a volume of their own, so a damaged or deleted
+      # store volume does not take its backups with it. Copy them off the
+      # host as well (docs/self-host.md).
+      OVERLAY_STORE_BACKUP_DIR: /var/lib/overlay-engine-backup
       # A finger host admits a few objects a day: every write is synced
       # before it is answered, so a power loss loses nothing.
       OVERLAY_STORE_WAL_SYNC_MS: "0"
@@ -84,6 +100,14 @@ services:
       OVERLAY_GASP_ALLOW: 127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
     volumes:
       - store:/var/lib/overlay-engine
+      - backup:/var/lib/overlay-engine-backup
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8280/readyz"]
       interval: 5s
@@ -108,6 +132,15 @@ services:
     volumes:
       - ./site:/srv/site:ro
       - caddy:/data
+    # Caddy keeps only the capability to bind ports 80 and 443. Its root
+    # file system is not read-only: Compose writes the Caddyfile below into
+    # the container, which it refuses to do for a read-only service.
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
 
 configs:
@@ -153,8 +186,8 @@ configs:
           respond 404
         }
 
-        # Catch-up between hosts (GASP): only the addresses in SYNC_ALLOW
-        # may list and fetch this host's objects.
+        # Catch-up between hosts (GASP): only the IPv4 addresses in
+        # SYNC_ALLOW may list and fetch this host's objects.
         @gasp path /requestSyncResponse /requestForeignGASPNode
         handle @gasp {
           @peer remote_ip {$$SYNC_ALLOW}
@@ -172,4 +205,5 @@ configs:
 volumes:
   headers:
   store:
+  backup:
   caddy:
