@@ -143,7 +143,7 @@ which can be older than `<version>`. The image says what it holds:
 
 ```console
 $ docker image inspect --format '{{json .Config.Labels}}' registry.example.com/finger-host@sha256:<the digest>
-{"io.github.lightwebinc.bfinger.version":"0.12.0","io.github.lightwebinc.bheader.version":"v0.1.3","io.github.lightwebinc.overlay-engine.version":"v0.31.0",...}
+{"io.github.lightwebinc.bfinger.version":"0.13.0","io.github.lightwebinc.bheader.version":"v0.2.0","io.github.lightwebinc.overlay-engine.version":"v0.31.1",...}
 $ docker compose logs host | grep 'finger module mounted'      # build="github.com/lightwebinc/bfinger v0.12.0"
 ```
 
@@ -154,14 +154,14 @@ have a read-only root file system.
 | Service | What it is |
 | --- | --- |
 | `host` | overlay-engine with `OVERLAY_MODULES=finger`: admits records, answers lookups, checks every proof against `headers`. Healthy when `/readyz` answers |
-| `headers` | `bheaderd`: takes block headers from `HEADER_SOURCES`, checks every one for its work, and answers the engine. Healthy once it has passed its release's last checkpoint; a first start reads the whole chain (seconds from a `bulk` source, minutes from a `chaintracks` source alone) |
+| `headers` | `bheaderd`: takes block headers from `HEADER_SOURCES`, checks every one for its work, and answers the engine. Healthy once it has passed its release's last checkpoint; a first start reads the whole chain (seconds from a `bulk` source, minutes from a `chaintracks` or `woc` source alone) |
 | `caddy` | as above; it also lets only `SYNC_ALLOW` reach the two catch-up routes |
 
 | Variable | Default | |
 | --- | --- | --- |
 | `HOST` | none, required | this server's DNS name; several, comma-separated, are allowed |
 | `FINGER_HOST_IMAGE` | none, required | the image, by digest (`name@sha256:...`) |
-| `HEADER_SOURCES` | none, required | comma-separated `kind=URL`: `bulk=` (static header files, read once at start) and `chaintracks=` (the base of a service's chaintracks v2 routes, followed for as long as the host runs). Name at least one `chaintracks` source, or the tip never moves |
+| `HEADER_SOURCES` | none, required | comma-separated `kind=URL`: `bulk=` (static header files, read once at start), `chaintracks=` (the base of a service's chaintracks v2 routes, followed for as long as the host runs) and `woc=` (the WhatsOnChain API for one network, `https://api.whatsonchain.com/v1/bsv/main`, spelled as the API spells its file URLs; followed as long as the host runs). Name at least one followed source (`chaintracks` or `woc`), or the tip never moves; name several, run by different parties, so that none can stall the host by withholding |
 | `NETWORK` | `main` | `main` or `test` |
 | `SYNC_PEERS` | none | hosts to catch up from, `https://other-host.example.net` (origins, no path) |
 | `SYNC_ALLOW` | none | the IPv4 addresses those hosts call from, space-separated (`192.0.2.10 198.51.100.7`): only they may list and fetch this host's objects |
