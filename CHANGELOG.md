@@ -3,7 +3,17 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org);
 until 1.0, a minor release may change the configuration.
 
-## Unreleased
+## 0.12.0 - 2026-12-15
+
+### Changed
+
+- bcommon v0.51.0 (was v0.50.0). Resolving a name refuses more addresses
+  that are not public: the IPv6 discard prefix (`100::/64`), the dummy
+  prefix (`100:0:0:1::/64`), IPv4-compatible (`::/96`) and IPv4-translated
+  (`::ffff:0:0:0/96`) addresses, benchmarking (`2001:2::/48`), ORCHID
+  (`2001:10::/28`), the second documentation prefix (`3fff::/20`) and
+  segment routing SIDs (`5f00::/16`). `private_hosts` allows them as
+  before.
 
 ### Added
 
@@ -39,6 +49,10 @@ until 1.0, a minor release may change the configuration.
   of their own. Catch-up between hosts works over IPv4 only. The
   TypeScript host stack (`deploy/compose.yaml`) is unchanged.
   [docs/self-host.md](docs/self-host.md), "The Go host".
+
+## 0.11.1 - 2026-12-14
+
+Go 1.27.5; no other change.
 
 ## 0.11.0 - 2026-12-09
 
