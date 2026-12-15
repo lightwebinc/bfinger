@@ -22,6 +22,17 @@ jobs:
     if: github.event.inputs.confirm == 'RELEASE'
     runs-on: ubuntu-latest
     steps:
+      # The tag reaches image names, a git ref and a build argument: take
+      # nothing but a plain version, read from the environment.
+      - name: Check the tag
+        env:
+          TAG: ${{ github.event.inputs.tag }}
+        run: |
+          if ! printf '%s' "$TAG" | grep -Eqx '(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)'; then
+            echo "tag must be MAJOR.MINOR.PATCH without a leading v" >&2
+            exit 1
+          fi
+
       # Build from the git tag being published: input '0.1.0' -> tag 'v0.1.0'.
       # Checkout fails the run if that tag does not exist: push the git tag first.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -37,6 +48,31 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
+      # The Go host image (deploy/engine): overlay-engine with the finger
+      # module, and bheaderd, each built from the release its Dockerfile
+      # names. It shares the package with the TypeScript host and is told
+      # apart by its tag; it never takes `latest`, and a host runs it by the
+      # digest this step prints. It is built first: if it fails, no other
+      # tag and no `latest` has moved.
+      - name: Build and push finger-host (Go engine)
+        id: engine
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: deploy/engine
+          file: deploy/engine/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: false
+          tags: |
+            ghcr.io/lightwebinc/finger-host:${{ github.event.inputs.tag }}-engine
+          build-args: |
+            VERSION=${{ github.event.inputs.tag }}
+
+      - name: Engine image digest
+        env:
+          DIGEST: ${{ steps.engine.outputs.digest }}
+        run: echo "FINGER_HOST_IMAGE=ghcr.io/lightwebinc/finger-host@${DIGEST}" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Build and push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
