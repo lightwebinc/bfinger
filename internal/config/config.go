@@ -33,6 +33,9 @@ type Config struct {
 	// no lasting identity of its own (a container): a value that stays the
 	// same across restarts. Empty uses what the system reports.
 	HostID string
+	// HostIDFile is the config file that set host_id, empty when no file
+	// did. CheckHostID refuses one inside the home.
+	HostIDFile string
 	// Host is the overlay host base URL for lookups. Empty means resolve it
 	// from the domain's manifest (BRC-180).
 	Host string
@@ -225,12 +228,46 @@ func Load(path string, getenv func(string) string) (Config, error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return c, err
 	}
+	if _, set := vals["host_id"]; set {
+		c.HostIDFile = path
+	}
 	for _, k := range Keys {
 		if v := getenv("BFINGER_" + strings.ToUpper(k)); v != "" {
 			vals[k] = v
 		}
 	}
 	return c.apply(vals)
+}
+
+// ErrHostIDInHome is a host_id read from a config file inside the home.
+var ErrHostIDInHome = errors.New("config: host_id is set in a config file inside the home")
+
+// CheckHostID refuses a host_id read from a config file inside the home.
+// That file moves with the home, so every host that took the home would
+// carry the same host_id, read as one host, and the home's lease would
+// refuse none of them. Call it once the home is final (after flags).
+func (c Config) CheckHostID() error {
+	if c.HostIDFile == "" || !inside(c.HostIDFile, c.Home) {
+		return nil
+	}
+	return fmt.Errorf("%w: %s sets host_id, and it moves with the home %s, so every host that takes the home would read as one and its lease would refuse none of them. Remove host_id from it and set it with BFINGER_HOST_ID or -host-id, or in a config file outside the home (-config)",
+		ErrHostIDInHome, c.HostIDFile, c.Home)
+}
+
+// inside reports whether path is dir or below it, symbolic links resolved
+// where they can be.
+func inside(path, dir string) bool {
+	abs := func(p string) string {
+		if a, err := filepath.Abs(p); err == nil {
+			p = a
+		}
+		if r, err := filepath.EvalSymlinks(p); err == nil {
+			p = r
+		}
+		return filepath.Clean(p)
+	}
+	rel, err := filepath.Rel(abs(dir), abs(path))
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // Apply sets the given keys, the same way for a file, the environment or

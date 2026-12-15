@@ -226,3 +226,27 @@ func TestHomeLease(t *testing.T) {
 	code, _, errOut = bf(t, home, "init")
 	want(code, errOut, 0, "", "BFINGER_HOST_ID")
 }
+
+// TestHostIDInHomeConfigRefused: the command refuses a host_id read from
+// the home's own config file before it does anything, naming the ways to
+// set it that stay on the host.
+func TestHostIDInHomeConfigRefused(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home")
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cfg := filepath.Join(home, "config")
+	if err := os.WriteFile(cfg, []byte("host_id = instance-a\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stdout, _ := tempFile(t)
+	stderr, readErr := tempFile(t)
+	code := run([]string{"-config", cfg, "-home", home, "init"}, stdout, stderr)
+	errOut := readErr()
+	if code != 2 || !strings.Contains(errOut, "BFINGER_HOST_ID") || !strings.Contains(errOut, "-host-id") {
+		t.Fatalf("host_id in the home's config: exit %d: %s", code, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(home, "identity.json")); err == nil {
+		t.Fatal("init ran with host_id in the home's config")
+	}
+}

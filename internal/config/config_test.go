@@ -138,3 +138,41 @@ func TestHeaderURLDefault(t *testing.T) {
 		t.Error("Defaults sets header_url before the network is known")
 	}
 }
+
+// TestHostIDInHomeConfigRefused: host_id from a config file inside the home
+// is refused, naming BFINGER_HOST_ID and -host-id; from a file outside the
+// home, or from the environment, it is taken.
+func TestHostIDInHomeConfigRefused(t *testing.T) {
+	home := t.TempDir()
+	in := filepath.Join(home, "config")
+	out := filepath.Join(t.TempDir(), "config")
+	for _, p := range []string{in, out} {
+		if err := os.WriteFile(p, []byte("home = "+home+"\nhost_id = instance-a\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	noEnv := func(string) string { return "" }
+	c, err := Load(in, noEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = c.CheckHostID()
+	if !errors.Is(err, ErrHostIDInHome) || !strings.Contains(err.Error(), "BFINGER_HOST_ID") || !strings.Contains(err.Error(), "-host-id") {
+		t.Fatalf("host_id in the home's config: %v", err)
+	}
+	if c, err = Load(out, noEnv); err != nil || c.HostID != "instance-a" || c.CheckHostID() != nil {
+		t.Fatalf("host_id in a config outside the home: %+v %v %v", c.HostID, err, c.CheckHostID())
+	}
+	env := func(k string) string {
+		if k == "BFINGER_HOST_ID" {
+			return "instance-b"
+		}
+		return ""
+	}
+	if err := os.WriteFile(in, []byte("home = "+home+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if c, err = Load(in, env); err != nil || c.HostID != "instance-b" || c.CheckHostID() != nil {
+		t.Fatalf("host_id from the environment beside the home's config: %+v %v %v", c.HostID, err, c.CheckHostID())
+	}
+}

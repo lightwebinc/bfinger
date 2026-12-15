@@ -269,6 +269,10 @@ func run(args []string, stdout, stderr *os.File) int {
 		return 2
 	}
 	cfg = cfg.Resolve()
+	if err := cfg.CheckHostID(); err != nil {
+		fmt.Fprintln(stderr, "bfinger:", err)
+		return 2
+	}
 	if err := checkHeaderSource(cfg.HeaderURL, cfg.Network); err != nil {
 		fmt.Fprintln(stderr, "bfinger:", err)
 		return 2
