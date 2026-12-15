@@ -34,9 +34,33 @@ The directory is 0700 and every file bfinger writes in it is 0600.
 | `releases/`, `deliveries/` | envelopes `grant` and `deliver` wrote, each for one reader |
 | `anchors/<txid>.json` | each delivery anchor this home mined, with the reader data and the salt that opens its commitment |
 | `backup.json` | when the home was last recorded as backed up, and a hash of the witness that copy holds (`doctor -backed-up`) |
+| `lock` | empty; the file the home's lock is taken on |
 
 The witness in `state.json` is the one secret that is not a key: with the key
 it authorizes exactly one next transition, so it is never printed or served.
+
+## One command at a time
+
+Every command that spends from the home's coin or writes its state takes an
+exclusive lock (`flock`) on the `lock` file before it opens the wallet: every
+owner command but `doctor` and `domain-docs`, and `doctor -backed-up` too.
+`serve-wallet` holds it for as long as it runs. A second such command is
+refused at once, exit 2:
+
+```console
+$ bfinger status "back monday" -yes
+bfinger: another bfinger command is using the home /home/alice/.bfinger (one at a time)
+```
+
+The coin and the state are files read whole and written back whole, so two
+commands at once would each save what they read, and one would put back
+coin the other spent. Lookups, `verify`, `keys`, `doctor` and `domain-docs`
+read only and take no lock. The lock is the kernel's: it ends with the
+process, so a crash never leaves a home locked.
+
+The lock is per host. A home on a file tree several hosts share (a network
+file system, a synchronized folder) is not protected from a command on
+another host: use a home from one host at a time.
 
 ## Backing up the home
 

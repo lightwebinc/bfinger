@@ -5,6 +5,17 @@ until 1.0, a minor release may change the configuration.
 
 ## Unreleased
 
+### Added
+
+- One command at a time uses a home. Every command that spends from the
+  home's coin or writes its state (all owner commands but `doctor` and
+  `domain-docs`; `doctor -backed-up` included) takes a lock on the file
+  `lock` in the home before it opens the wallet, and a second one is
+  refused (exit 2). Two commands at once could each write the coin back
+  whole, and one would put back coin the other spent. Lookups, `verify`
+  and `keys` take no lock. The lock is per host: do not use one home from
+  two hosts at once.
+
 ## 0.11.0 - 2026-12-09
 
 ### Changed

@@ -484,6 +484,11 @@ Files are 0600, a directory it creates 0700. Under
 `init` prints `created <home> for the wire wallet at <url>`. File layout:
 [docs/owner-flow.md](owner-flow.md).
 
+One command at a time spends from a home or writes it; a second is refused
+(exit 2) until the first ends. Lookups and `doctor` are not held up. Use a
+home from one host at a time
+([owner-flow.md](owner-flow.md#one-command-at-a-time)).
+
 ### Backing up your home
 
 The home is the one part of an identity the network cannot rebuild:
