@@ -81,6 +81,11 @@ global flags:
   -config PATH        config file (default $BFINGER_HOME/config,
                       $XDG_CONFIG_HOME/bfinger/config, ~/.bfinger/config)
   -home DIR           state directory (default ~/.bfinger)
+  -host-id ID         this host's identity for the home's lease, for a host
+                      with no lasting identity of its own (a container);
+                      keep it the same across restarts
+  -take-lease         move the home's lease to this host: once, after
+                      nothing on the host that holds it uses the home
   -host URL           overlay host base for lookups (default: the domain's manifest)
   -header-url SOURCE  header source: woc:main, woc:test, chaintracks:URL or a
                       bridge URL (default woc:<network>; none on regtest)
@@ -142,9 +147,11 @@ func usage(msg string) error { return &exitError{2, msg} }
 // shares. Flags are applied over config only when set, so a flag left at
 // its zero value never hides a configured one.
 type global struct {
-	cfg     config.Config
-	verbose bool
-	json    bool
+	cfg config.Config
+	// takeLease is -take-lease: move the home's lease to this host.
+	takeLease bool
+	verbose   bool
+	json      bool
 	// discovery, when set, is the client a name is resolved with instead of
 	// resolve's own. Only tests set it: a domain's documents are fetched
 	// over https on port 443, which a test can serve only through a client
@@ -191,6 +198,8 @@ func run(args []string, stdout, stderr *os.File) int {
 	var (
 		cfgPath   = fs.String("config", "", "")
 		home      = fs.String("home", "", "")
+		hostID    = fs.String("host-id", "", "")
+		takeLease = fs.Bool("take-lease", false, "")
 		host      = fs.String("host", "", "")
 		headerURL = fs.String("header-url", "", "")
 		known     = fs.String("known-keys", "", "")
@@ -237,6 +246,7 @@ func run(args []string, stdout, stderr *os.File) int {
 		}
 	}
 	set("home", *home)
+	set("host_id", *hostID)
 	set("host", *host)
 	set("header_url", *headerURL)
 	set("known_keys", *known)
@@ -263,7 +273,7 @@ func run(args []string, stdout, stderr *os.File) int {
 		fmt.Fprintln(stderr, "bfinger:", err)
 		return 2
 	}
-	g := &global{cfg: cfg, verbose: *verbose, json: *jsonOut, stderr: stderr}
+	g := &global{cfg: cfg, takeLease: *takeLease, verbose: *verbose, json: *jsonOut, stderr: stderr}
 
 	rest := fs.Args()
 	if len(rest) == 0 {

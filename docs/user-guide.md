@@ -44,13 +44,15 @@ identity. Keep credentials in an env file, not on the command line:
 $ cat bfinger.env
 BFINGER_FACADE=https://finger.example.com
 BFINGER_WOC_KEY=change-me
+BFINGER_HOST_ID=publisher-1
 $ alias bfinger='docker run --rm -i -t --env-file bfinger.env \
     -v bfinger-state:/home/nonroot/.bfinger ghcr.io/lightwebinc/bfinger:<tag>'
 $ bfinger alice@example.com
 ```
 
 `-i -t` gives the first-contact prompt a terminal; in a script drop them and
-pass `-yes`. Bind mounts, addresses seen from inside the container and
+pass `-yes`. `BFINGER_HOST_ID` gives the home's lease an identity that
+outlives each container ([owner-flow.md](owner-flow.md#one-host-at-a-time)). Bind mounts, addresses seen from inside the container and
 `wallet = wire`: [configuration.md](configuration.md#in-a-container).
 
 ## 3. Configuration
@@ -485,9 +487,11 @@ Files are 0600, a directory it creates 0700. Under
 [docs/owner-flow.md](owner-flow.md).
 
 One command at a time spends from a home or writes it; a second is refused
-(exit 2) until the first ends. Lookups and `doctor` are not held up. Use a
-home from one host at a time
-([owner-flow.md](owner-flow.md#one-command-at-a-time)).
+(exit 2) until the first ends. Lookups and `doctor` are not held up. A home
+is used from one host at a time: its lease names the host, a command on
+another host is refused, and `-take-lease` moves it once the old host has
+stopped using it ([owner-flow.md](owner-flow.md#one-host-at-a-time)). A
+backup restored on another host moves the same way.
 
 ### Backing up your home
 
@@ -876,6 +880,8 @@ is funded by the wallet and `receive` hands the payment to the wallet
 | `... pays nothing to this home's fund address ...` | `fund -txid` or `fund -beef` on the wrong transaction, 2. | Check the txid and fund address. |
 | `... not mined yet; import it once it has a block, or hand over the wallet's BEEF with fund -beef` | `fund -txid` before the block, or `fund -beef -unmined refuse`, 2. | Wait for the block, or use `fund -beef`. |
 | `the topic manager admitted nothing` | The facade took the POST, the host admitted nothing, 2. | Check the host's logs. |
+| `another bfinger command is using the home ...` | Another command on this host holds the home, 2. | Wait for it, or stop `serve-wallet`. |
+| `homelock: the home ... is leased to the host ...` | The home is used from another host, 2. | If nothing there uses it any more, run one command with `-take-lease` ([owner-flow.md](owner-flow.md#one-host-at-a-time)). In a container, set `BFINGER_HOST_ID`. |
 
 ## 12. Where to go next
 

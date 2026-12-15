@@ -5,6 +5,16 @@ until 1.0, a minor release may change the configuration.
 
 ## Unreleased
 
+### Added
+
+- A home is used from one host at a time. The lock is now bcommon's
+  `homelock`: besides the `flock`, which excludes other commands on the
+  same host, the first command that takes a home writes a lease naming its
+  host, and a command on another host is refused until it is run once with
+  `-take-lease`. A container sets `host_id` (`-host-id`,
+  `BFINGER_HOST_ID`), a value that stays the same across restarts.
+  `internal/homelock` is removed.
+
 ### Changed
 
 - `deploy/engine`: the Go host image builds overlay-engine v0.31.0 (was

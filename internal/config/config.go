@@ -29,6 +29,10 @@ import (
 type Config struct {
 	// Home is the state directory: known_keys, identity, pool, journal, state.
 	Home string
+	// HostID is this host's identity for the home's lease, for a host with
+	// no lasting identity of its own (a container): a value that stays the
+	// same across restarts. Empty uses what the system reports.
+	HostID string
 	// Host is the overlay host base URL for lookups. Empty means resolve it
 	// from the domain's manifest (BRC-180).
 	Host string
@@ -128,7 +132,7 @@ func Defaults() Config {
 // Keys is the file grammar's key list, with the field each sets. A key not
 // in it is an error: a misspelt key that was silently ignored would leave a
 // setting at its default with no sign that the file was ever read.
-var Keys = []string{"home", "host", "header_url", "network", "facade", "settle", "rpc", "rpc_user", "rpc_pass", "asset", "topic", "known_keys", "timeout", "quorum", "originator", "wallet", "wallet_url", "funding", "proofs", "arcade_key",
+var Keys = []string{"home", "host_id", "host", "header_url", "network", "facade", "settle", "rpc", "rpc_user", "rpc_pass", "asset", "topic", "known_keys", "timeout", "quorum", "originator", "wallet", "wallet_url", "funding", "proofs", "arcade_key",
 	"chain", "woc_key", "fund_unmined", "private_hosts", "fee_rate", "fee_source", "fee_floor", "fee_dust", "fee_min_rate", "fee_max_rate", "fee_max_tx", "fee_policy_urls", "messagebox"}
 
 // DefaultHeaderURL is the header source used when none is set: the public
@@ -236,6 +240,8 @@ func (c Config) Apply(vals map[string]string) (Config, error) { return c.apply(v
 func (c Config) apply(vals map[string]string) (Config, error) {
 	for k, v := range vals {
 		switch k {
+		case "host_id":
+			c.HostID = v
 		case "home":
 			c.Home = v
 			if _, set := vals["known_keys"]; !set {

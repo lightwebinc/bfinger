@@ -67,7 +67,6 @@ cmd/bfinger/        the command, and nothing else
 internal/
   config/           settings; host and facade have no default; header_url, chain and settle default to public services
   goldentest/       the shared vector's reader
-  homelock/         the lock on a home: one command that spends or writes at a time
   messagebox/       the BRC-33 message box client a delivery is sent and taken through
   protocol/         bfinger's formats: record, token, carrier, mint, private
   reader/           lookup questions, the reader's algorithm, the pin file

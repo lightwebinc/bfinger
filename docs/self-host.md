@@ -261,6 +261,7 @@ keys in lower case without `BFINGER_`, see
 ```
 BFINGER_FACADE=https://finger.example.com
 BFINGER_PROOFS=async
+BFINGER_HOST_ID=publisher-1
 ```
 
 `FACADE` is the host's base URL (bfinger posts to its `/submit`); several,
@@ -271,6 +272,10 @@ yourself lives on two hosts with no plane between them
 `arc:<url>` an ARC installation (`BFINGER_ARCADE_KEY` holds a bearer token if
 it wants one). `PROOFS=async` returns once the network accepts a transaction and
 collects the proof later, which is what a ten-minute block needs.
+`HOST_ID` names this publisher for the home's lease, which refuses a second
+host: each `docker run --rm` is a new container with a new host name, so the
+lease needs a name that stays
+([owner-flow.md](owner-flow.md#one-host-at-a-time)).
 
 ```console
 $ alias bfinger='docker run --rm -it -v bfinger:/home/nonroot/.bfinger --env-file bfinger.env ghcr.io/lightwebinc/bfinger'
