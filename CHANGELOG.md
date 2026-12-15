@@ -5,6 +5,8 @@ until 1.0, a minor release may change the configuration.
 
 ## Unreleased
 
+## 0.13.0 - 2026-12-15
+
 ### Added
 
 - A home is used from one host at a time. The lock is now bcommon's
@@ -17,11 +19,18 @@ until 1.0, a minor release may change the configuration.
 
 ### Changed
 
-- `deploy/engine`: the Go host image builds overlay-engine v0.31.0 (was
+- `deploy/engine`: the Go host image builds overlay-engine v0.31.1 (was
   v0.30.1). The finger module inside is bfinger v0.12.0. The host recovers
   a panic in a module, budgets `POST /submit` per client and runs catch-up
   rounds concurrently; the new settings and their defaults are in
-  overlay-engine's configuration.
+  overlay-engine's configuration. A root the header daemon cannot confirm
+  yet (above its tip, or a competing block at the tip) is answered "not
+  yet" (503, sent again), not refused.
+- `deploy/engine`: the image's header daemon is bheaderd v0.2.0 (was
+  v0.1.3). `HEADER_SOURCES` takes a third kind, `woc=` (the WhatsOnChain
+  API for one network, `https://api.whatsonchain.com/v1/bsv/main`), so a
+  host can follow sources of more than one operator. Name several, run by
+  different parties.
 
 ## 0.12.0 - 2026-12-15
 

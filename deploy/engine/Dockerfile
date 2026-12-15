@@ -19,8 +19,8 @@
 # beside this one. See docs/self-host.md.
 
 FROM --platform=$BUILDPLATFORM golang:1.27-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS builder
-ARG ENGINE_VERSION=v0.31.0
-ARG BHEADER_VERSION=v0.1.3
+ARG ENGINE_VERSION=v0.31.1
+ARG BHEADER_VERSION=v0.2.0
 ARG TARGETOS=linux
 ARG TARGETARCH=amd64
 # A cross build installs under /go/bin/<os>_<arch>, a native one in /go/bin:
@@ -59,8 +59,8 @@ USER 65532:65532
 # bfinger release the image was published for (it names this Dockerfile and
 # compose file, not the module inside), then the two releases built in.
 ARG VERSION=dev
-ARG ENGINE_VERSION=v0.31.0
-ARG BHEADER_VERSION=v0.1.3
+ARG ENGINE_VERSION=v0.31.1
+ARG BHEADER_VERSION=v0.2.0
 LABEL org.opencontainers.image.title="finger-host (overlay-engine)" \
       org.opencontainers.image.source="https://github.com/lightwebinc/bfinger" \
       org.opencontainers.image.licenses="Apache-2.0" \

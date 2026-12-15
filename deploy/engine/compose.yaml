@@ -17,8 +17,11 @@
 #   HEADER_SOURCES     where block headers come from, comma-separated
 #                      kind=URL, for example
 #                      bulk=https://bulk.example.net/blockheaders,chaintracks=https://headers.example.net/chaintracks/v2
-#                      At least one chaintracks source keeps the tip moving;
-#                      every header from any source is checked for its work.
+#                      Kinds: bulk, chaintracks and woc (the WhatsOnChain
+#                      API). At least one chaintracks or woc source keeps
+#                      the tip moving; name several, run by different
+#                      parties. Every header from any source is checked for
+#                      its work.
 #
 # There is no password or token in this stack: nothing has an account, and
 # the engine's /admin routes answer callers inside its own container only.
