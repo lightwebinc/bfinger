@@ -1,0 +1,209 @@
+# A finger host on the Go overlay host: overlay-engine with the finger
+# module, the header daemon it reads merkle roots from, and a TLS front that
+# also answers handle resolution for your domain. No database: the engine
+# keeps its own store (a Pebble index and BEEF files) on a named volume.
+#
+#   mkdir site
+#   docker compose up -d        # with the three settings below in .env
+#
+# Required, and the stack refuses to start without them:
+#
+#   HOST               this server's DNS name (several, comma-separated, are
+#                      allowed); its A/AAAA record must point here before the
+#                      first start, because Caddy gets the certificate then.
+#   FINGER_HOST_IMAGE  the image built from the Dockerfile beside this file,
+#                      named by digest (name@sha256:...), never by a tag that
+#                      moves.
+#   HEADER_SOURCES     where block headers come from, comma-separated
+#                      kind=URL, for example
+#                      bulk=https://bulk.example.net/blockheaders,chaintracks=https://headers.example.net/chaintracks/v2
+#                      At least one chaintracks source keeps the tip moving;
+#                      every header from any source is checked for its work.
+#
+# There is no password or token in this stack: nothing has an account, and
+# the engine's /admin routes answer callers inside its own container only.
+#
+# Optional: NETWORK (main or test; default main); SYNC_PEERS (hosts to catch
+# up from, https://other-host.example.net) with SYNC_ALLOW (the IPv4
+# addresses those hosts call from, space-separated, which alone may ask this
+# host for its objects); STORE_CACHE_MB (default 64, for a 1 GiB server).
+#
+# Catch-up between hosts works over IPv4 only. Docker hands an inbound IPv6
+# connection to Caddy through its own proxy, so Caddy sees the bridge
+# gateway, not the peer: an IPv6 peer never matches SYNC_ALLOW and is
+# answered 403. Never list a private or gateway address in SYNC_ALLOW: it
+# would admit every IPv6 caller.
+# ./site holds what `bfinger domain-docs` writes; create it before the first
+# start. See docs/self-host.md.
+
+name: finger
+
+services:
+  headers:
+    image: ${FINGER_HOST_IMAGE:?set FINGER_HOST_IMAGE to the engine image by digest, name@sha256:...}
+    entrypoint: ["/bin/sh", "-c"]
+    # One -source flag per entry of HEADER_SOURCES.
+    command:
+      - |
+        set -eu
+        args=""
+        for s in $$(printf '%s' "$$HEADER_SOURCES" | tr ',' ' '); do args="$$args -source $$s"; done
+        exec /usr/local/bin/bheaderd -network "$$NETWORK" -dir /var/lib/bheader -listen 0.0.0.0:8090 $$args
+    environment:
+      NETWORK: ${NETWORK:-main}
+      HEADER_SOURCES: ${HEADER_SOURCES:?set HEADER_SOURCES, e.g. bulk=https://bulk.example.net/blockheaders,chaintracks=https://headers.example.net/chaintracks/v2}
+    volumes:
+      - headers:/var/lib/bheader
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    # Answers once the chain has passed the release's last checkpoint; a
+    # first start reads every header first, which the start period allows.
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8090/v1/tip"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 600s
+    restart: unless-stopped
+
+  host:
+    image: ${FINGER_HOST_IMAGE:?set FINGER_HOST_IMAGE to the engine image by digest, name@sha256:...}
+    depends_on:
+      headers:
+        condition: service_healthy
+    environment:
+      OVERLAY_MODULES: finger
+      OVERLAY_TOPICS: tm_finger
+      OVERLAY_PORT: "8280"
+      OVERLAY_STORE_INDEX: pebble:///var/lib/overlay-engine/index
+      OVERLAY_STORE_BLOBS: file:///var/lib/overlay-engine/blobs
+      # Checkpoints go to a volume of their own, so a damaged or deleted
+      # store volume does not take its backups with it. Copy them off the
+      # host as well (docs/self-host.md).
+      OVERLAY_STORE_BACKUP_DIR: /var/lib/overlay-engine-backup
+      # A finger host admits a few objects a day: every write is synced
+      # before it is answered, so a power loss loses nothing.
+      OVERLAY_STORE_WAL_SYNC_MS: "0"
+      OVERLAY_STORE_BLOB_FSYNC: "true"
+      OVERLAY_STORE_CACHE_MB: ${STORE_CACHE_MB:-64}
+      OVERLAY_CHAIN_TRACKER_URL: http://headers:8090
+      OVERLAY_CHAIN_NETWORK: ${NETWORK:-main}
+      OVERLAY_GASP_PEERS: ${SYNC_PEERS:-}
+      # The engine sees every caller as Caddy, on this project's private
+      # network (it publishes no port), so it allows private addresses and
+      # Caddy decides which outside addresses reach the two GASP routes.
+      OVERLAY_GASP_ALLOW: 127.0.0.0/8,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16
+    volumes:
+      - store:/var/lib/overlay-engine
+      - backup:/var/lib/overlay-engine-backup
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8280/readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 60s
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
+    depends_on:
+      - host
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      HOST: ${HOST:?set HOST to this server's DNS name, e.g. HOST=finger.example.com}
+      SYNC_ALLOW: ${SYNC_ALLOW:-127.0.0.1/32}
+    configs:
+      - source: caddyfile
+        target: /etc/caddy/Caddyfile
+    volumes:
+      - ./site:/srv/site:ro
+      - caddy:/data
+    # Caddy keeps only the capability to bind ports 80 and 443. Its root
+    # file system is not read-only: Compose writes the Caddyfile below into
+    # the container, which it refuses to do for a read-only service.
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+configs:
+  caddyfile:
+    content: |
+      {$$HOST} {
+        encode gzip
+
+        # Browsers may read everything here: the lookup service answers
+        # public data, and a web reader cannot ask it anything otherwise.
+        header Access-Control-Allow-Origin *
+        @preflight method OPTIONS
+        handle @preflight {
+          header Access-Control-Allow-Methods "GET, POST, OPTIONS"
+          header Access-Control-Allow-Headers "Content-Type, x-topics"
+          respond 204
+        }
+
+        # BRC-169 handle resolution: ?handle=alice answers the file
+        # `bfinger domain-docs` wrote for alice, and an unknown handle is a
+        # 404. A tagged or malformed handle is the client's to fix.
+        handle /.well-known/metanet-handles/resolve {
+          @valid expression `{query.handle}.matches("^[a-z0-9]([a-z0-9._-]{0,62}[a-z0-9])?$")`
+          handle @valid {
+            root * /srv/site
+            rewrite * /.well-known/metanet-handles/by-handle/{query.handle}.json
+            header Content-Type application/json
+            file_server
+          }
+          header Content-Type application/json
+          respond `{"metanetHandles":"1.0","error":{"code":"malformed-handle","message":"The handle parameter does not satisfy BRC-169 section 2.1."}}` 400
+        }
+        handle /manifest.json {
+          root * /srv/site
+          file_server
+        }
+
+        # The admin surface and metrics stay inside this project's network.
+        handle /admin/* {
+          respond 404
+        }
+        handle /metrics {
+          respond 404
+        }
+
+        # Catch-up between hosts (GASP): only the IPv4 addresses in
+        # SYNC_ALLOW may list and fetch this host's objects.
+        @gasp path /requestSyncResponse /requestForeignGASPNode
+        handle @gasp {
+          @peer remote_ip {$$SYNC_ALLOW}
+          handle @peer {
+            reverse_proxy host:8280
+          }
+          respond 403
+        }
+
+        handle {
+          reverse_proxy host:8280
+        }
+      }
+
+volumes:
+  headers:
+  store:
+  backup:
+  caddy:

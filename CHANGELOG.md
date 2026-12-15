@@ -29,6 +29,16 @@ until 1.0, a minor release may change the configuration.
   while it ran writes nothing and exits 2, saying to run it again.
 - `init` with arguments is refused (exit 2) before the home is created; it
   used to ignore them.
+- `deploy/engine`: a finger host on overlay-engine, the Go overlay host,
+  as one compose file and the Dockerfile of its image (overlay-engine and
+  the `bheaderd` header daemon, each built from its release). No database
+  and no password; the image is named by digest, and the stack refuses to
+  start without `HOST`, `FINGER_HOST_IMAGE` and `HEADER_SOURCES`. Every
+  service runs with no capabilities, the host and the header daemon
+  read-only; checkpoints go to a volume
+  of their own. Catch-up between hosts works over IPv4 only. The
+  TypeScript host stack (`deploy/compose.yaml`) is unchanged.
+  [docs/self-host.md](docs/self-host.md), "The Go host".
 
 ## 0.11.0 - 2026-12-09
 
