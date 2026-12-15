@@ -66,3 +66,25 @@ jobs:
             ghcr.io/lightwebinc/finger-host:latest
           build-args: |
             BLUEPRINTS=ghcr.io/lightwebinc/overlay-blueprints:0.5.1
+
+      # The Go host image (deploy/engine): overlay-engine with the finger
+      # module, and bheaderd, each built from the release its Dockerfile
+      # names. It shares the package with the TypeScript host and is told
+      # apart by its tag; it never takes `latest`, and a host runs it by the
+      # digest this step prints.
+      - name: Build and push finger-host (Go engine)
+        id: engine
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: deploy/engine
+          file: deploy/engine/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: false
+          tags: |
+            ghcr.io/lightwebinc/finger-host:${{ github.event.inputs.tag }}-engine
+
+      - name: Engine image digest
+        env:
+          DIGEST: ${{ steps.engine.outputs.digest }}
+        run: echo "FINGER_HOST_IMAGE=ghcr.io/lightwebinc/finger-host@${DIGEST}" | tee -a "$GITHUB_STEP_SUMMARY"

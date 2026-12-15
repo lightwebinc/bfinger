@@ -5,6 +5,16 @@ until 1.0, a minor release may change the configuration.
 
 ## Unreleased
 
+### Added
+
+- `deploy/engine`: a finger host on overlay-engine, the Go overlay host,
+  as one compose file and the Dockerfile of its image (overlay-engine and
+  the `bheaderd` header daemon, each built from its release). No database
+  and no password; the image is named by digest, and the stack refuses to
+  start without `HOST`, `FINGER_HOST_IMAGE` and `HEADER_SOURCES`. The
+  TypeScript host stack (`deploy/compose.yaml`) is unchanged.
+  [docs/self-host.md](docs/self-host.md), "The Go host".
+
 ## 0.11.0 - 2026-12-09
 
 ### Changed
