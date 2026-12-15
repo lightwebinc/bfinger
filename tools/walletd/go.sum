@@ -16,8 +16,8 @@ github.com/Masterminds/semver/v3 v3.5.0 h1:kQceYJfbupGfZOKZQg0kou0DgAKhzDg2NZPAw
 github.com/Masterminds/semver/v3 v3.5.0/go.mod h1:4V+yj/TJE1HU9XfppCwVMZq3I84lprf4nC11bSS5beM=
 github.com/Microsoft/go-winio v0.6.4 h1:kJF2pamtYCWXf0xAT8sAkwKC0pMl2HYBrRPHAqyUc+g=
 github.com/Microsoft/go-winio v0.6.4/go.mod h1:1xl5JXG4ze/m74GH6Dc4Mwxfc3VL5siRVQjIAlHH07U=
-github.com/alicebob/miniredis/v2 v2.40.0 h1:6IgTQbvm2JiMYZ8yur/acNJzVjtSOWCelxXbk/LUBXc=
-github.com/alicebob/miniredis/v2 v2.40.0/go.mod h1:TcL7YfarKPGDAthEtl5NBeHZfeUQj6OXMm/+iu5cLMM=
+github.com/alicebob/miniredis/v2 v2.41.0 h1:LnpAh9DPc7EVkpykUnub2L+yPnZF1INHaNvdCMJSmqI=
+github.com/alicebob/miniredis/v2 v2.41.0/go.mod h1:TcL7YfarKPGDAthEtl5NBeHZfeUQj6OXMm/+iu5cLMM=
 github.com/aws/aws-sdk-go-v2 v1.48.0 h1:tFU7EJVm7MfyaXLsXdYTZ0Vd6vwt9OljCyqq0gqk0Mc=
 github.com/aws/aws-sdk-go-v2 v1.48.0/go.mod h1:oeKU5p+TQBnpeLmU42WZLWvzv+ORLn+74n4QVLnm/Z0=
 github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.27 h1:3dMP9eEmHVosFN1QiD24IJBKVY8m6iUfVYXqRCT118Q=
@@ -72,8 +72,8 @@ github.com/bsv-blockchain/go-batcher/v2 v2.1.2 h1:YcLnCUKDcXP38FIJqlXlFLDEoFghPM
 github.com/bsv-blockchain/go-batcher/v2 v2.1.2/go.mod h1:UjWVYwZsYncSI4yDLw/QHnWGo589ruxWtrtDqFf/fm4=
 github.com/bsv-blockchain/go-bc v1.2.1 h1:dv+Z3iY/bmc2O0z1Wr07Bpa5tYMaKrv32zQC1vwRmhU=
 github.com/bsv-blockchain/go-bc v1.2.1/go.mod h1:yoQEfO3hwwHgQixDgBYAZJqYFFg8wdSSo6UamLJVe34=
-github.com/bsv-blockchain/go-bsv-middleware v0.16.5 h1:vb98g0+m70rTe/A/XZgju2MePnKZLfr7odxDs17S1oA=
-github.com/bsv-blockchain/go-bsv-middleware v0.16.5/go.mod h1:f/kQ/YdDb1YxzOL6vtKGvZjUFcZAZZ8h4oZHogFPow8=
+github.com/bsv-blockchain/go-bsv-middleware v0.16.7 h1:wAh3f4caIMBHtcNU6HFUStcopkU0JLdn3JteLm6Eefs=
+github.com/bsv-blockchain/go-bsv-middleware v0.16.7/go.mod h1:VKc1MEa8uN5wTysBPbc9HZ9aefcX0ZOdXS80yhFHvLY=
 github.com/bsv-blockchain/go-bt/v2 v2.7.6 h1:HeBZIDTUYa3lxOdbIyIPzI33Ly85veS+ylHNNuaF1+E=
 github.com/bsv-blockchain/go-bt/v2 v2.7.6/go.mod h1:/lrTpoMtYLyK5r+VBf1Lb3uED1D2p9IEf5AngesnUE8=
 github.com/bsv-blockchain/go-chaincfg v1.7.1 h1:qlNn4O+K9WCOdQ2MukZeLpzp5EZYj+Jv6VtnPepr8uo=
@@ -94,8 +94,8 @@ github.com/bsv-blockchain/go-teranode-p2p-client v0.3.5 h1:gTG++JI7HmDWmH3IGqicj
 github.com/bsv-blockchain/go-teranode-p2p-client v0.3.5/go.mod h1:UsMwBxQ6Fu1IsmyFnN9bGjhrxBgusCCsVWTl00wU1BU=
 github.com/bsv-blockchain/go-tx-map v1.5.2 h1:GC/I4VHkt6Jbd81kOnFKiQoBXS/gvNJtAGRtt8dL56k=
 github.com/bsv-blockchain/go-tx-map v1.5.2/go.mod h1:xvZA9R3b0dbCTPiKGI26/R34v3LzmZ+xUnJnXL6kDXo=
-github.com/bsv-blockchain/go-wallet-toolbox v0.192.3 h1:zS5lkMnQzLVLCUoGQ/CRoGvhRNCLvP2Z8Zx8mt5fvGs=
-github.com/bsv-blockchain/go-wallet-toolbox v0.192.3/go.mod h1:cDLeOe6mEWtdtJ2e4b8zZNoGJecvoRQbpbv2JiTmkHo=
+github.com/bsv-blockchain/go-wallet-toolbox v0.193.1 h1:rWYIKG2xnDOZ30CxzfYgUyfLz+0uD9jKdrGHqidT6Yo=
+github.com/bsv-blockchain/go-wallet-toolbox v0.193.1/go.mod h1:hq8/IfkoH711YoMER4hAhMZ+jD05bap7sc8L+bnmnwE=
 github.com/bsv-blockchain/go-wire v1.5.2 h1:FYtO8Qh2kJjtwoEe0+nkq1fi4mjRwqvsk0IvzIMFjTo=
 github.com/bsv-blockchain/go-wire v1.5.2/go.mod h1:x9jROL6UZKHNpjvThP6CuljZ/XOIJMhSbwG5zCMTKro=
 github.com/bsv-blockchain/teranode v0.16.1 h1:evpuoXZ1PfJAQ60SuY9ltrc0HgkwNihwbIU+W73v9rE=
@@ -547,8 +547,8 @@ github.com/quic-go/quic-go v0.64.1 h1:BCNTP+6x6++OPKrGST2FR3f1tycx8O3QOA3QQv09g7
 github.com/quic-go/quic-go v0.64.1/go.mod h1:RAro2j2yN9a9EiPACLHT9IB2NXCvGQmmo/alT0yYI0w=
 github.com/quic-go/webtransport-go v0.13.0 h1:RJLrTUHlTj8jJaQlQJUy0z0Mf7u1fVM0I6L1b9pe2M0=
 github.com/quic-go/webtransport-go v0.13.0/go.mod h1:K83X9YHbAqgSLO6ikS6BXCMdWOvqh9JTHALulvb2JVk=
-github.com/redis/go-redis/v9 v9.24.0 h1:X1AnQHWaSfMeggDQm7UFad1YwJmoZxVm5XkaP0kr6nQ=
-github.com/redis/go-redis/v9 v9.24.0/go.mod h1:ted97kpLnB4S2KJkTkw+7GzRjgkFnU909IIrksu+ut4=
+github.com/redis/go-redis/v9 v9.24.1 h1:WZ9a1QO2mkLFLYyQ1IPFvS4xBuCuZy9eXtIxppdj/Z0=
+github.com/redis/go-redis/v9 v9.24.1/go.mod h1:ted97kpLnB4S2KJkTkw+7GzRjgkFnU909IIrksu+ut4=
 github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec h1:W09IVJc94icq4NjY3clb7Lk8O1qJ8BdBEF8z0ibU0rE=
 github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec/go.mod h1:qqbHyh8v60DhA7CoWK5oRCqLrMHRGoxYCSS9EjAz6Eo=
 github.com/robfig/cron/v3 v3.0.1 h1:WdRxkvbJztn8LMz/QEvLN5sBU+xKpSqwwUO1Pjr4qDs=
