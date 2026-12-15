@@ -854,6 +854,15 @@ func sameKeys[K comparable](a, b []K) bool {
 // store. First contact needs an explicit yes; a verified rotation rewrites
 // the active key; a retire marks the address; otherwise the sequence
 // advances, and only on a mined answer.
+//
+// The lookup read the store before it asked the network, and a person may
+// have been asked since, so the list it holds is old by now. The change is
+// therefore made to the store as it is at this moment, under the store's
+// lock (knownkeys.Update): pins other commands wrote meanwhile stay. And it
+// is made only if this address's own pin is still what the lookup verified
+// against, or already what the lookup would write: an answer verified
+// against a pin that has since been retired, rotated or forgotten says
+// nothing about the pin that is there now, and writing it would undo that.
 func applyPin(g *global, lr *lookupResult, rf *readerFlags, stdout, stderr *os.File) error {
 	res := lr.res
 	if res == nil || !res.Code.OK() {
@@ -861,30 +870,52 @@ func applyPin(g *global, lr *lookupResult, rf *readerFlags, stdout, stderr *os.F
 	}
 	now := time.Now()
 	acct := lr.Acct
-	var recs []knownkeys.Record
-	var err error
-	switch {
-	case res.FirstContact:
-		if !rf.yes {
-			fmt.Fprintf(stderr, "first contact with %s\n  identity key %s\n  fingerprint  %s\n  answered by  %s, sequence %d, mined=%v\n",
-				acct, lr.Identity, lr.Finger, lr.Host, lr.Seq, lr.Mined)
-			if !confirm(stderr, "Trust this key? [y/N] ") {
-				lr.Code, lr.Reason = verify.RefusedKey, "first contact not accepted"
-				return nil
-			}
+	if res.FirstContact && !rf.yes {
+		fmt.Fprintf(stderr, "first contact with %s\n  identity key %s\n  fingerprint  %s\n  answered by  %s, sequence %d, mined=%v\n",
+			acct, lr.Identity, lr.Finger, lr.Host, lr.Seq, lr.Mined)
+		if !confirm(stderr, "Trust this key? [y/N] ") {
+			lr.Code, lr.Reason = verify.RefusedKey, "first contact not accepted"
+			return nil
 		}
-		recs, err = knownkeys.Pin(lr.recs, acct, lr.Identity, pinSeq(lr), lr.Finger, now)
-	case res.Rotated:
-		recs, err = knownkeys.Rotate(lr.recs, acct, lr.Identity, rotationSeq(lr), lr.Finger, now)
-	case res.Retired:
-		recs = knownkeys.Retire(lr.recs, acct, now)
-	default:
-		recs, err = knownkeys.Pin(lr.recs, acct, lr.Identity, pinSeq(lr), lr.Finger, now)
 	}
+	// Nothing below reaches the network or asks anyone: the store's lock
+	// is held from here to the save.
+	base := pinStateOf(lr.recs, acct)
+	retire := res.Retired && !res.FirstContact && !res.Rotated
+	recs, err := knownkeys.Update(g.cfg.KnownKeys, func(fresh []knownkeys.Record) ([]knownkeys.Record, error) {
+		// pin records the answered key, unless a later answer for the
+		// same key is already recorded.
+		pin := func() ([]knownkeys.Record, error) {
+			seq := pinSeq(lr)
+			if r, ok := knownkeys.ActiveFor(fresh, acct); ok && r.KeyHex == lr.Identity && r.Seq > seq {
+				return fresh, nil
+			}
+			return knownkeys.Pin(fresh, acct, lr.Identity, seq, lr.Finger, now)
+		}
+		cur := pinStateOf(fresh, acct)
+		if cur != base {
+			// Another command wrote this address's pin meanwhile. If it
+			// wrote what this one would, there is nothing left to do but
+			// the sequence; anything else is not this lookup's to undo.
+			switch {
+			case retire && cur.kind == knownkeys.Retired:
+				return fresh, nil
+			case !retire && cur.pinned && cur.kind == knownkeys.Active && cur.key == lr.Identity:
+				return pin()
+			}
+			return nil, fmt.Errorf("the pin for %s changed while this lookup ran (another bfinger command wrote it); nothing was written, run the lookup again", acct)
+		}
+		switch {
+		case res.FirstContact:
+			return pin()
+		case res.Rotated:
+			return knownkeys.Rotate(fresh, acct, lr.Identity, rotationSeq(lr), lr.Finger, now)
+		case res.Retired:
+			return knownkeys.Retire(fresh, acct, now), nil
+		}
+		return pin()
+	})
 	if err != nil {
-		return err
-	}
-	if err := knownkeys.Save(g.cfg.KnownKeys, recs); err != nil {
 		return err
 	}
 	if res.Retired && !res.Rotated {
@@ -899,6 +930,24 @@ func applyPin(g *global, lr *lookupResult, rf *readerFlags, stdout, stderr *os.F
 		}
 	}
 	return nil
+}
+
+// pinState is the pin in force for one address: none, a key, or retired.
+type pinState struct {
+	pinned bool
+	kind   knownkeys.Kind
+	key    string
+}
+
+func pinStateOf(recs []knownkeys.Record, acct string) pinState {
+	r, ok := knownkeys.ActiveFor(recs, acct)
+	switch {
+	case ok:
+		return pinState{true, knownkeys.Active, r.KeyHex}
+	case r.Kind == knownkeys.Retired:
+		return pinState{true, knownkeys.Retired, ""}
+	}
+	return pinState{}
 }
 
 // rotationSeq is where the new key's pin starts; Rotate records the old key

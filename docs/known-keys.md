@@ -3,6 +3,12 @@
 `~/.bfinger/known_keys`, mode `0600` in a `0700` directory, written atomically
 (temp file in the same directory, then `rename`).
 
+Every write is made under an exclusive `flock` on `known_keys.lock` beside
+the file: the store is read again under the lock, the one change applied to
+what is there, and the result saved, so concurrent writers do not lose each
+other's pins. The lock is never held across the network or a prompt. Another
+writer of the file takes the same lock or risks the same loss.
+
 **This file owns the grammar.** It is meant to have more than one reader (this
 tool and any independent verifier), and two readers of an unspecified format
 is how a pin silently fails open.

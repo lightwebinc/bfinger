@@ -90,29 +90,32 @@ func cmdKeys(ctx context.Context, g *global, args []string, stdout, stderr *os.F
 		if *fp != "" && *fp != have {
 			return &exitError{1, fmt.Sprintf("fingerprint mismatch: key is %s, wanted %s", have, *fp)}
 		}
+		// The check and the write are made on the store as it is now,
+		// under its lock, so a pin another command wrote since this one
+		// started is neither lost nor replaced without -force.
+		//
 		// ActiveFor answers ok=false for a RETIRED address, because retired is
 		// a pin that refuses rather than a pin in force. Taking that as "no
 		// pin here" is how a retired identity gets quietly re-trusted: Pin
 		// matches only Active records, so it would append a second record and
 		// leave the file holding both answers for one address. Retired is
 		// treated as a pin for this purpose, and needs the same -force.
-		if cur, ok := knownkeys.ActiveFor(recs, acct.String()); ok || cur.Kind == knownkeys.Retired {
-			what := "already pinned"
-			if !ok {
-				what = "retired; trusting it again is not something to do by accident"
+		_, err = knownkeys.Update(g.cfg.KnownKeys, func(recs []knownkeys.Record) ([]knownkeys.Record, error) {
+			if cur, ok := knownkeys.ActiveFor(recs, acct.String()); ok || cur.Kind == knownkeys.Retired {
+				what := "already pinned"
+				if !ok {
+					what = "retired; trusting it again is not something to do by accident"
+				}
+				if !*force {
+					return nil, &exitError{1, acct.String() + " is " + what + "; -force replaces it, `keys forget` removes it"}
+				}
+				recs = knownkeys.Forget(recs, acct.String(), false)
 			}
-			if !*force {
-				return &exitError{1, acct.String() + " is " + what + "; -force replaces it, `keys forget` removes it"}
-			}
-			recs = knownkeys.Forget(recs, acct.String(), false)
-		}
-		// The pin is written in the key's one spelling, lower-case hex, which
-		// is the only one the pin store accepts.
-		recs, err = knownkeys.Pin(recs, acct.String(), hex.EncodeToString(kb), 0, have, time.Now())
+			// The pin is written in the key's one spelling, lower-case hex,
+			// which is the only one the pin store accepts.
+			return knownkeys.Pin(recs, acct.String(), hex.EncodeToString(kb), 0, have, time.Now())
+		})
 		if err != nil {
-			return err
-		}
-		if err := knownkeys.Save(g.cfg.KnownKeys, recs); err != nil {
 			return err
 		}
 		fmt.Fprintf(stdout, "pinned %s %s %s\n", acct, *key, have)
@@ -132,15 +135,21 @@ func cmdKeys(ctx context.Context, g *global, args []string, stdout, stderr *os.F
 		if err != nil {
 			return usage(err.Error())
 		}
-		before := len(recs)
-		recs = knownkeys.Forget(recs, acct.String(), *all)
-		if len(recs) == before {
-			return &exitError{1, "no pin for " + acct.String()}
-		}
-		if err := knownkeys.Save(g.cfg.KnownKeys, recs); err != nil {
+		// On the store as it is now, under its lock, as trust does.
+		var removed int
+		_, err = knownkeys.Update(g.cfg.KnownKeys, func(recs []knownkeys.Record) ([]knownkeys.Record, error) {
+			before := len(recs)
+			recs = knownkeys.Forget(recs, acct.String(), *all)
+			if len(recs) == before {
+				return nil, &exitError{1, "no pin for " + acct.String()}
+			}
+			removed = before - len(recs)
+			return recs, nil
+		})
+		if err != nil {
 			return err
 		}
-		fmt.Fprintf(stdout, "forgot %s (%d line(s) removed)\n", acct, before-len(recs))
+		fmt.Fprintf(stdout, "forgot %s (%d line(s) removed)\n", acct, removed)
 		return nil
 	case "verify":
 		// Every active pin is re-read against the hosts; nothing is written.

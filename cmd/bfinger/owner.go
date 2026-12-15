@@ -1919,11 +1919,18 @@ func cmdDoctor(ctx context.Context, g *global, args []string, stdout, stderr *os
 		return usage("doctor [-backed-up]")
 	}
 	if *backedUp {
-		st, err := owner.Load(g.cfg.Home)
+		// The one thing doctor writes, so the one place it takes the home.
+		unlock, err := g.lockHome(ctx)
 		if err != nil {
 			return err
 		}
+		st, err := owner.Load(g.cfg.Home)
+		if err != nil {
+			unlock()
+			return err
+		}
 		b, err := owner.RecordBackup(g.cfg.Home, st, time.Now())
+		unlock()
 		if err != nil {
 			return &exitError{1, "doctor -backed-up: " + err.Error()}
 		}

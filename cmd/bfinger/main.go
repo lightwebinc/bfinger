@@ -295,7 +295,13 @@ func run(args []string, stdout, stderr *os.File) int {
 		fs.Usage()
 	default:
 		if owner, ok := ownerCommands[rest[0]]; ok {
+			unlock, err := g.lockFor(ctx, rest[0], rest[1:])
+			if err != nil {
+				cmdErr = err
+				break
+			}
 			cmdErr = owner(ctx, g, rest[1:], stdout, stderr)
+			unlock()
 			break
 		}
 		if strings.HasPrefix(rest[0], "-") {
