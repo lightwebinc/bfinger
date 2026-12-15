@@ -76,6 +76,7 @@ settlement leg and fee policy.
 | Key | Flag | Default | Meaning |
 | --- | --- | --- | --- |
 | `home` | `-home` | `~/.bfinger` | the state directory: pin store, identity, wallet, state, journal |
+| `host_id` | `-host-id` | none | this host's identity for the home's lease ([owner-flow.md](owner-flow.md#one-host-at-a-time)), in place of the machine identifier and host name: for a host with no lasting identity of its own, above all a container. Keep it the same across restarts and different between instances. Hashed before it is written. Set it in the environment (`BFINGER_HOST_ID`) or a config file outside the home, never in the home's own `config`: that file moves with the home, so two hosts would read as one and the lease would refuse neither; a `host_id` there is refused (exit 2) unless `BFINGER_HOST_ID` or `-host-id` replaces it |
 | `host` | `-host` | none | the overlay host to look up at. Unset, the domain's manifest names it (`ls_finger`). Required to look up by identity key |
 | `header_url` | `-header-url` | `woc:<network>` on `main` and `test`; none on `regtest` | the header source every proof is checked against (see [Header sources](#header-sources)). Needed by lookups, `verify`, `keys verify`, `receive`, `fund -txid`, and a publisher without a node |
 | `network` | none | `main` | `main`, `test` or `regtest` (any private chain). Sets the proof-of-work floor and the fund address prefix. A `woc:` source must name the same network |
@@ -213,6 +214,8 @@ the same command.
 | --- | --- | --- |
 | `-config PATH` | see [The config file](#the-config-file) | |
 | `-home DIR` | `~/.bfinger` | key `home` |
+| `-host-id ID` | none | key `host_id` |
+| `-take-lease` | `false` | no key: move the home's lease to this host, once ([owner-flow.md](owner-flow.md#one-host-at-a-time)) |
 | `-host URL` | the domain's manifest | key `host` |
 | `-header-url SOURCE` | `woc:<network>` (none on regtest) | key `header_url` |
 | `-known-keys PATH` | `<home>/known_keys` | key `known_keys` |
@@ -345,6 +348,12 @@ $ docker run --rm -v bfinger-state:/home/nonroot/.bfinger \
 - **Addresses are seen from inside the container.** `127.0.0.1` is the
   container itself, so a service on the Docker host needs an address the
   container can reach, or `--network host`.
+- **A publisher's home needs `BFINGER_HOST_ID`.** A container made again
+  has a new host name and no machine identity, so the home's lease would
+  refuse each new `docker run --rm`. Set `BFINGER_HOST_ID` to a value that
+  stays the same for this home (for example `-e BFINGER_HOST_ID=publisher-1`
+  or in the env file), and run once with `-take-lease` when an existing home
+  first gets one ([owner-flow.md](owner-flow.md#one-host-at-a-time)).
 - **`wallet = wire` and `serve-wallet` are loopback only**, which inside a
   container means the same container; a wire wallet on the Docker host needs
   `--network host`.

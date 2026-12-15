@@ -7,7 +7,7 @@ import (
 	"io/fs"
 	"os"
 
-	"github.com/lightwebinc/bfinger/internal/homelock"
+	"github.com/lightwebinc/bcommon/homelock"
 )
 
 // readOnlyCommands are the owner commands that only read the home, so they
@@ -18,13 +18,18 @@ import (
 var readOnlyCommands = map[string]bool{"doctor": true, "domain-docs": true}
 
 // lockHome takes the home's lock: one command that spends from the coin or
-// writes the state at a time. A home that does not exist has neither, so
-// there is nothing to take and the command itself says what is missing.
+// writes the state at a time, on one host. The lease names the host that
+// uses the home; another host is refused until -take-lease, because a flock
+// does not reach across hosts on a shared or synchronized tree. A home that
+// does not exist has neither coin nor state, so there is nothing to take
+// and the command itself says what is missing.
 func (g *global) lockHome(ctx context.Context) (func(), error) {
-	unlock, err := homelock.Lock(ctx, g.cfg.Home, homelock.Options{})
+	unlock, err := homelock.Lock(ctx, g.cfg.Home, homelock.Options{TakeLease: g.takeLease, Override: "-take-lease", HostID: g.cfg.HostID})
 	switch {
 	case errors.Is(err, homelock.ErrInUse):
 		return nil, usage(fmt.Sprintf("another bfinger command is using the home %s (one at a time)", g.cfg.Home))
+	case errors.Is(err, homelock.ErrLeased):
+		return nil, usage(err.Error())
 	case errors.Is(err, fs.ErrNotExist):
 		return func() {}, nil
 	case err != nil:

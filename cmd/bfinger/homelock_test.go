@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lightwebinc/bfinger/internal/homelock"
+	"github.com/lightwebinc/bcommon/homelock"
 )
 
 // bf runs one command against a home, with a config file of its own so the
@@ -178,5 +178,89 @@ func TestLockDoesNotMakeAHome(t *testing.T) {
 	}
 	if _, err := os.Stat(home); err == nil {
 		t.Errorf("a command that is not init made the home")
+	}
+}
+
+// TestHomeLease: a home leased to another host is refused, naming that host
+// and -take-lease; -take-lease moves the lease here; a lease taken under
+// -host-id is that identity's alone, and BFINGER_HOST_ID sets it too.
+func TestHomeLease(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home")
+	if code, _, errOut := bf(t, home, "init"); code != 0 {
+		t.Fatalf("init: exit %d: %s", code, errOut)
+	}
+	other := `{"v":1,"host":"other.example","since":"2026-01-01T00:00:00Z"}` + "\n"
+	if err := os.WriteFile(filepath.Join(home, homelock.LeaseFile), []byte(other), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	want := func(code int, errOut string, wantCode int, has string, what string) {
+		t.Helper()
+		if code != wantCode || !strings.Contains(errOut, has) {
+			t.Fatalf("%s: exit %d, want %d with %q: %s", what, code, wantCode, has, errOut)
+		}
+	}
+	code, _, errOut := bf(t, home, "init")
+	want(code, errOut, 2, `leased to the host "other.example"`, "another host's lease")
+	want(code, errOut, 2, "-take-lease", "another host's lease")
+	// Reading goes on: doctor takes nothing.
+	if code, out, errOut := bf(t, home, "doctor"); strings.Contains(errOut, "leased") || !strings.Contains(out, "identity ") {
+		t.Errorf("doctor on another host's home: exit %d: %s%s", code, out, errOut)
+	}
+	code, _, errOut = bf(t, home, "-take-lease", "init")
+	want(code, errOut, 0, "", "-take-lease")
+	if l, err := homelock.ReadLease(home); err != nil || l.Host == "other.example" {
+		t.Fatalf("lease after -take-lease: %+v %v", l, err)
+	}
+	code, _, errOut = bf(t, home, "init")
+	want(code, errOut, 0, "", "this host's lease")
+
+	code, _, errOut = bf(t, home, "-take-lease", "-host-id", "instance-a", "init")
+	want(code, errOut, 0, "", "-take-lease -host-id")
+	code, _, errOut = bf(t, home, "-host-id", "instance-a", "init")
+	want(code, errOut, 0, "", "the same -host-id")
+	code, _, errOut = bf(t, home, "init")
+	want(code, errOut, 2, "-take-lease", "no host id on a host id's lease")
+	code, _, errOut = bf(t, home, "-host-id", "instance-b", "init")
+	want(code, errOut, 2, "-take-lease", "another host id")
+	t.Setenv("BFINGER_HOST_ID", "instance-a")
+	code, _, errOut = bf(t, home, "init")
+	want(code, errOut, 0, "", "BFINGER_HOST_ID")
+}
+
+// TestHostIDInHomeConfigRefused: the command refuses a host_id read from
+// the home's own config file before it does anything, naming the ways to
+// set it that stay on the host.
+func TestHostIDInHomeConfigRefused(t *testing.T) {
+	home := filepath.Join(t.TempDir(), "home")
+	if err := os.MkdirAll(home, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	cfg := filepath.Join(home, "config")
+	if err := os.WriteFile(cfg, []byte("host_id = instance-a\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stdout, _ := tempFile(t)
+	stderr, readErr := tempFile(t)
+	code := run([]string{"-config", cfg, "-home", home, "init"}, stdout, stderr)
+	errOut := readErr()
+	if code != 2 || !strings.Contains(errOut, "BFINGER_HOST_ID") || !strings.Contains(errOut, "-host-id") {
+		t.Fatalf("host_id in the home's config: exit %d: %s", code, errOut)
+	}
+	if _, err := os.Stat(filepath.Join(home, "identity.json")); err == nil {
+		t.Fatal("init ran with host_id in the home's config")
+	}
+
+	// -host-id, then BFINGER_HOST_ID, over the file: the value used is not
+	// the file's, so the command runs.
+	stdout, _ = tempFile(t)
+	stderr, readErr = tempFile(t)
+	if code := run([]string{"-config", cfg, "-home", home, "-host-id", "instance-b", "init"}, stdout, stderr); code != 0 {
+		t.Fatalf("-host-id over the home's config: exit %d: %s", code, readErr())
+	}
+	t.Setenv("BFINGER_HOST_ID", "instance-b")
+	stdout, _ = tempFile(t)
+	stderr, readErr = tempFile(t)
+	if code := run([]string{"-config", cfg, "-home", home, "init"}, stdout, stderr); code != 0 {
+		t.Fatalf("BFINGER_HOST_ID over the home's config: exit %d: %s", code, readErr())
 	}
 }

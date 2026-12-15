@@ -35,6 +35,7 @@ The directory is 0700 and every file bfinger writes in it is 0600.
 | `anchors/<txid>.json` | each delivery anchor this home mined, with the reader data and the salt that opens its commitment |
 | `backup.json` | when the home was last recorded as backed up, and a hash of the witness that copy holds (`doctor -backed-up`) |
 | `lock` | empty; the file the home's lock is taken on |
+| `lease` | the host that uses the home ([One host at a time](#one-host-at-a-time)) |
 | `known_keys.lock` | empty; the file the pin store's lock is taken on, beside the store wherever `known_keys` points |
 
 The witness in `state.json` is the one secret that is not a key: with the key
@@ -71,9 +72,47 @@ beside `keys trust`, keep both pins. A lookup whose address was retired,
 rotated or forgotten by another command while it ran writes nothing and
 says to run it again.
 
-The lock is per host. A home on a file tree several hosts share (a network
-file system, a synchronized folder) is not protected from a command on
-another host: use a home from one host at a time.
+## One host at a time
+
+A home is used from one host at a time: two hosts would each spend what the
+other already spent. The `flock` excludes commands on the same host only; it
+does not reach across hosts on a shared tree (a network file system, a
+synchronized folder). So the command that takes the lock also writes the
+file `lease`, naming this host, and the lease stays when the command ends. A
+command on another host is refused, exit 2, with the host that holds it:
+
+```console
+$ bfinger status "back monday" -yes
+bfinger: homelock: the home /home/alice/.bfinger is leased to the host "laptop" (since 2026-01-01T12:00:00Z). ... run once with -take-lease to move the lease to this host
+```
+
+To move a home to another host (a new machine, or a restored backup):
+
+1. Stop every command that uses it on the old host, `serve-wallet` included.
+2. Bring the whole directory across (wait for the synchronized folder, or
+   copy it).
+3. Run the next command that takes the lock on the new host once with
+   `-take-lease`, for example `bfinger -take-lease doctor -backed-up`.
+   Later commands need no flag. Lookups and `doctor` read only and are not
+   refused.
+
+A host with no lasting identity of its own, above all a container (a new
+host name each time it is made), sets `host_id` (`-host-id`,
+`BFINGER_HOST_ID`) to a value that stays the same across restarts. A lease
+taken under a `host_id` is that identity's alone, so the first run with a
+new or changed `host_id` takes the lease with `-take-lease`. Set it in the
+environment (`BFINGER_HOST_ID`, as the env file does) or in a config file
+outside the home, never in the home's own `config`: that file moves with the
+home, so every host that took the home would carry the same `host_id`, read
+as one host, and the lease would refuse none of them. bfinger refuses a
+`host_id` in the home's config (exit 2) unless `BFINGER_HOST_ID` or
+`-host-id` replaces it.
+
+The lease is a record, not an arbiter: two hosts that start on a home with
+no lease in the same moment can both succeed, and on a tree that is copied
+rather than shared a host sees the other's lease only once it has been
+copied. The rules are bcommon's
+[`homelock`](https://github.com/lightwebinc/bcommon/blob/main/docs/configuration.md#home-lock-homelock).
 
 ## Backing up the home
 

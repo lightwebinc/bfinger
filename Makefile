@@ -167,11 +167,15 @@ docker-smoke: docker-build
 	@set -eu; img=$(IMAGE):$(VERSION); vol=bfinger-smoke-$$$$; \
 	docker volume create $$vol >/dev/null; \
 	trap 'docker volume rm -f $$vol >/dev/null' EXIT; \
-	run() { docker run --rm --network none -v $$vol:/home/nonroot/.bfinger $$img "$$@"; }; \
+	run() { docker run --rm --network none -e BFINGER_HOST_ID=smoke -v $$vol:/home/nonroot/.bfinger $$img "$$@"; }; \
 	echo "== -version"; out=$$(run -version); echo "$$out"; \
 	[ "$$out" = "bfinger $(VERSION)" ] || { echo "docker-smoke: want bfinger $(VERSION)"; exit 1; }; \
 	echo "== -h"; run -h 2>&1 | head -1; \
 	echo "== init"; run init; \
+	echo "== init again, a new container with the same host id"; run init >/dev/null; \
+	echo "== a container with no host id is refused by the home's lease"; \
+	rc=0; out=$$(docker run --rm --network none -v $$vol:/home/nonroot/.bfinger $$img init 2>&1) || rc=$$?; \
+	[ "$$rc" = 2 ] && echo "$$out" | grep -q -- '-take-lease' || { echo "docker-smoke: want the lease refusal, got $$rc: $$out"; exit 1; }; \
 	echo "== doctor"; out=$$(run doctor); echo "$$out"; \
 	echo "$$out" | grep -q '^headers     woc:main' || { echo "docker-smoke: doctor output unexpected"; exit 1; }; \
 	echo "== keys trust"; run keys trust alice@example.com -key $(SMOKE_KEY) -fingerprint $(SMOKE_FP); \

@@ -20,7 +20,7 @@ flowchart LR
 
 ```console
 $ alias bfinger='docker run --rm -it -v bfinger:/home/nonroot/.bfinger \
-    ghcr.io/lightwebinc/bfinger'
+    -e BFINGER_HOST_ID=quickstart ghcr.io/lightwebinc/bfinger'
 $ bfinger 1bsv@lightweb.net -ansi
 ```
 
@@ -53,6 +53,10 @@ fund address 1Abc…xyz
 ```
 
 The identity lives in the `bfinger` volume. Back it up: it is your key.
+`BFINGER_HOST_ID` names this home's user for its lease, which refuses a
+second host: each `docker run --rm` is a new container with a new host
+name, so keep the same value on every command
+([one host at a time](docs/owner-flow.md#one-host-at-a-time)).
 
 **Fund it.** Send a little BSV to the fund address. About 10,000 satoshis
 (0.0001 BSV, a fraction of a cent) covers your first record and several
@@ -80,7 +84,7 @@ reads it on standard input, so run it with `-i` and without `-t`:
 
 ```console
 $ docker run --rm -i -v bfinger:/home/nonroot/.bfinger \
-    ghcr.io/lightwebinc/bfinger fund -beef - < payment.beef
+    -e BFINGER_HOST_ID=quickstart ghcr.io/lightwebinc/bfinger fund -beef - < payment.beef
 ```
 
 An unmined payment is held until a later command collects its proof.
@@ -98,6 +102,7 @@ WhatsOnChain and checked against your headers. Both are settings
 $ alias bfinger='docker run --rm -it -v bfinger:/home/nonroot/.bfinger \
     -e BFINGER_FACADE=https://finger.example.com \
     -e BFINGER_PROOFS=async \
+    -e BFINGER_HOST_ID=quickstart \
     ghcr.io/lightwebinc/bfinger'
 $ bfinger create alice@example.com -set status="hello, world" -yes
 $ bfinger status "back soon" -yes
