@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 #
 # The finger host on the Go overlay host: overlay-engine, which compiles in
 # this repository's module/ (tm_finger, ls_finger) and mounts it when
@@ -18,7 +17,7 @@
 # No ENV defaults are baked in: every setting comes from the compose file
 # beside this one. See docs/self-host.md.
 
-FROM --platform=$BUILDPLATFORM golang:1.27-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS builder
+FROM --platform=$BUILDPLATFORM ghcr.io/lightwebinc/mirror/golang:1.27-alpine@sha256:cb67d552492e97d53bd3b48dd97f8dcb7c18db39fcc5d946c2e8e6524bc31253 AS builder
 ARG ENGINE_VERSION=v0.31.1
 ARG BHEADER_VERSION=v0.2.0
 # The platform BuildKit is building for. Declared without a value: a
@@ -56,7 +55,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 # Alpine, not distroless: the compose healthchecks need a shell and wget.
 # It carries the CA bundle both commands need. No RUN in this stage, so an
 # image for another architecture builds without emulation.
-FROM alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+FROM ghcr.io/lightwebinc/mirror/alpine:3.25@sha256:1f043cb11109a67b89e210794c26ecc45b125b97fe0b24643e46460284462b03
 COPY --from=builder /out/ /usr/local/bin/
 # The licenses travel with the image: both binaries statically contain
 # their dependencies.
