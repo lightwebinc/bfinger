@@ -1,4 +1,3 @@
-# syntax=docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 #
 # finger-host: the reference overlay host (overlay-blueprints) with the finger
 # module (tm_finger, ls_finger) baked in, so a host is one image and needs no
@@ -15,7 +14,7 @@ ARG BLUEPRINTS=ghcr.io/lightwebinc/overlay-blueprints:0.5.1
 # The bundle is JavaScript, the same bytes on every platform, so it is built
 # once on the build machine's own platform; the final stage only copies files
 # onto the host image, so an arm64 image needs no emulation.
-FROM --platform=$BUILDPLATFORM node:26@sha256:dbb2466ce9312874d6fb2e7424c0b85a11ba3da17d1c322d0760c78c47d031ff AS bundle
+FROM --platform=$BUILDPLATFORM ghcr.io/lightwebinc/mirror/node:26@sha256:dcca762db65ed2a0a14031edbbd870cf20c86be75f038b2f7f1e688d3ce6fe72 AS bundle
 WORKDIR /src/host
 COPY host/package.json host/package-lock.json ./
 COPY host/vendor ./vendor
