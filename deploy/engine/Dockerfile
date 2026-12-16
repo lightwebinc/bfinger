@@ -21,8 +21,12 @@
 FROM --platform=$BUILDPLATFORM golang:1.27-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS builder
 ARG ENGINE_VERSION=v0.31.1
 ARG BHEADER_VERSION=v0.2.0
-ARG TARGETOS=linux
-ARG TARGETARCH=amd64
+# The platform BuildKit is building for. Declared without a value: a
+# default here would replace BuildKit's value, and every platform's image
+# would carry binaries for the default architecture.
+ARG TARGETOS
+ARG TARGETARCH
+ARG TARGETPLATFORM
 # A cross build installs under /go/bin/<os>_<arch>, a native one in /go/bin:
 # collect both binaries from wherever they landed.
 RUN --mount=type=cache,target=/root/.cache/go-build \
@@ -35,6 +39,15 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
     mkdir -p /out /doc/overlay-engine /doc/bheader /state/overlay-engine /state/backup /state/bheader; \
     find /go/bin -type f \( -name overlay-engine -o -name bheaderd \) -exec cp {} /out/ \; ; \
     test -x /out/overlay-engine; test -x /out/bheaderd; \
+    # Refuse an image whose binaries are not for its platform: the ELF \
+    # machine (bytes 18-19) must match TARGETPLATFORM, read apart from \
+    # the TARGETARCH the build used. \
+    case "${TARGETPLATFORM}" in linux/amd64*) want='3e 00';; linux/arm64*) want='b7 00';; \
+      *) echo "unsupported TARGETPLATFORM '${TARGETPLATFORM}'" >&2; exit 1;; esac; \
+    for b in /out/overlay-engine /out/bheaderd; do \
+      got=$(od -An -tx1 -j18 -N2 "$b" | xargs); \
+      [ "$got" = "$want" ] || { echo "$b: ELF machine '$got', want '$want' for ${TARGETPLATFORM}" >&2; exit 1; }; \
+    done; \
     mod=/go/pkg/mod/github.com/lightwebinc; \
     cp "$mod/overlay-engine@${ENGINE_VERSION}/LICENSE" "$mod/overlay-engine@${ENGINE_VERSION}/NOTICE" \
        "$mod/overlay-engine@${ENGINE_VERSION}/LICENSE-THIRD-PARTY" /doc/overlay-engine/; \

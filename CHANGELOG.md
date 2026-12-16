@@ -5,6 +5,16 @@ until 1.0, a minor release may change the configuration.
 
 ## Unreleased
 
+### Fixed
+
+- The arm64 images carried amd64 binaries: `finger-host:<version>-engine`
+  (overlay-engine, bheaderd) and `bfinger:<version>`, through 0.13.0. The
+  builder stage set defaults on `TARGETOS` and `TARGETARCH`, which replace
+  the platform BuildKit passes, so every platform was built for amd64. The
+  arguments are now declared without a value, the build fails if a binary's
+  architecture is not its platform's, and the image publish checks each
+  pushed platform's binaries.
+
 ## 0.13.0 - 2026-12-15
 
 ### Added
