@@ -74,7 +74,29 @@ jobs:
           DIGEST: ${{ steps.engine.outputs.digest }}
         run: echo "FINGER_HOST_IMAGE=ghcr.io/lightwebinc/finger-host@${DIGEST}" | tee -a "$GITHUB_STEP_SUMMARY"
 
+      # The pushed image, per platform: each binary's ELF machine must be
+      # that platform's (amd64 0x3e, arm64 0xb7). Read from the image's
+      # files, so no emulation is needed.
+      - name: Check the engine image per platform
+        env:
+          IMAGE: ghcr.io/lightwebinc/finger-host@${{ steps.engine.outputs.digest }}
+          BINARIES: overlay-engine bheaderd
+        run: |
+          set -eu
+          for pm in amd64:3e arm64:b7; do
+            arch=${pm%:*} want="${pm#*:} 00"
+            c=$(docker create -q --platform "linux/$arch" "$IMAGE")
+            for b in $BINARIES; do
+              docker cp -q "$c:/usr/local/bin/$b" "$RUNNER_TEMP/$b-$arch"
+              got=$(od -An -tx1 -j18 -N2 "$RUNNER_TEMP/$b-$arch" | xargs)
+              echo "linux/$arch $b: ELF machine $got"
+              [ "$got" = "$want" ] || { echo "::error::$b in the linux/$arch image is not $arch (ELF machine '$got', want '$want')"; exit 1; }
+            done
+            docker rm -f "$c" >/dev/null
+          done
+
       - name: Build and push
+        id: bfinger
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -86,6 +108,27 @@ jobs:
             ghcr.io/lightwebinc/bfinger:latest
           build-args: |
             VERSION=${{ github.event.inputs.tag }}
+
+      # The pushed image, per platform: each binary's ELF machine must be
+      # that platform's (amd64 0x3e, arm64 0xb7). Read from the image's
+      # files, so no emulation is needed.
+      - name: Check the bfinger image per platform
+        env:
+          IMAGE: ghcr.io/lightwebinc/bfinger@${{ steps.bfinger.outputs.digest }}
+          BINARIES: bfinger
+        run: |
+          set -eu
+          for pm in amd64:3e arm64:b7; do
+            arch=${pm%:*} want="${pm#*:} 00"
+            c=$(docker create -q --platform "linux/$arch" "$IMAGE")
+            for b in $BINARIES; do
+              docker cp -q "$c:/usr/local/bin/$b" "$RUNNER_TEMP/$b-$arch"
+              got=$(od -An -tx1 -j18 -N2 "$RUNNER_TEMP/$b-$arch" | xargs)
+              echo "linux/$arch $b: ELF machine $got"
+              [ "$got" = "$want" ] || { echo "::error::$b in the linux/$arch image is not $arch (ELF machine '$got', want '$want')"; exit 1; }
+            done
+            docker rm -f "$c" >/dev/null
+          done
 
       # The host image: the reference overlay host with the finger modules
       # built in. BLUEPRINTS pins the host image it is built on.
