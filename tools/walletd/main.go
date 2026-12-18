@@ -38,8 +38,9 @@ func main() {
 	network := flag.String("network", "main", "main | test | ttn | tstn")
 	arcade := flag.String("arcade", "", "tstn: the Arcade base URL (sets TSTN_ARCADE_URL)")
 	chaintracks := flag.String("chaintracks", "", "tstn: the chaintracks base URL without /v2 (sets TSTN_CHAINTRACKS_URL; default <arcade>/chaintracks)")
+	jsonListen := flag.String("json", "", "loopback address to serve the BRC-100 HTTP JSON interface on as well (a desktop wallet's: 127.0.0.1:3321); none by default")
 	flag.Parse()
-	if err := run(*dir, *listen, *network, *arcade, *chaintracks); err != nil {
+	if err := run(*dir, *listen, *jsonListen, *network, *arcade, *chaintracks); err != nil {
 		fmt.Fprintln(os.Stderr, "walletd:", err)
 		os.Exit(1)
 	}
@@ -52,13 +53,30 @@ func defaultDir() string {
 	return ".bfinger-walletd"
 }
 
-func run(dir, listen, network, arcade, chaintracks string) error {
-	host, _, err := net.SplitHostPort(listen)
+// readTimeout bounds reading one request, its body included: a caller that
+// sends slowly holds a connection no longer than this.
+const readTimeout = 2 * time.Minute
+
+// checkLoopback holds a listen address to loopback.
+func checkLoopback(flagName, addr string) error {
+	host, _, err := net.SplitHostPort(addr)
 	if err != nil {
-		return fmt.Errorf("-listen wants host:port")
+		return fmt.Errorf("-%s wants host:port", flagName)
 	}
 	if ip := net.ParseIP(host); host != "localhost" && (ip == nil || !ip.IsLoopback()) {
-		return errors.New("-listen must be a loopback address: the wire carries no authentication")
+		return fmt.Errorf("-%s %w", flagName, errNotLoopback)
+	}
+	return nil
+}
+
+func run(dir, listen, jsonListen, network, arcade, chaintracks string) error {
+	if err := checkLoopback("listen", listen); err != nil {
+		return err
+	}
+	if jsonListen != "" {
+		if err := checkLoopback("json", jsonListen); err != nil {
+			return err
+		}
 	}
 	if arcade != "" {
 		_ = os.Setenv(defs.EnvTstnArcadeURL, arcade)
@@ -141,15 +159,28 @@ func run(dir, listen, network, arcade, chaintracks string) error {
 	}
 	fmt.Printf("walletd: %s wallet, identity %s, serving the wire on http://%s\n", chain, hex.EncodeToString(id.PublicKey.Compressed()), listen)
 
-	srv := &http.Server{Addr: listen, Handler: serve(w), ReadHeaderTimeout: 5 * time.Second}
-	go func() {
-		<-ctx.Done()
-		shutdown, c := context.WithTimeout(context.Background(), 2*time.Second)
-		defer c()
+	srvs := []*http.Server{{Addr: listen, Handler: serve(w, portOf(listen)), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: readTimeout}}
+	if jsonListen != "" {
+		fmt.Printf("walletd: serving the JSON interface on json+http://%s\n", jsonListen)
+		srvs = append(srvs, &http.Server{Addr: jsonListen, Handler: serveJSON(w, portOf(jsonListen)), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: readTimeout})
+	}
+	errs := make(chan error, len(srvs))
+	for _, srv := range srvs {
+		go func() { errs <- srv.ListenAndServe() }()
+	}
+	// The first server to stop, or the signal, stops them all.
+	var first error
+	select {
+	case <-ctx.Done():
+	case first = <-errs:
+	}
+	shutdown, c := context.WithTimeout(context.Background(), 2*time.Second)
+	defer c()
+	for _, srv := range srvs {
 		_ = srv.Shutdown(shutdown)
-	}()
-	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-		return err
+	}
+	if first != nil && !errors.Is(first, http.ErrServerClosed) {
+		return first
 	}
 	return nil
 }
