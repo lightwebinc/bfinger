@@ -3,6 +3,15 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org);
 until 1.0, a minor release may change the configuration.
 
+## Unreleased
+
+### Added
+
+- `walletd -json ADDR` serves the BRC-100 HTTP JSON interface (the one a
+  desktop wallet serves on port 3321) beside the wire, loopback only, so
+  `json+http` wallet clients such as the borg command line use the same
+  wallet on a private chain.
+
 ## 0.13.1 - 2026-12-16
 
 ### Fixed

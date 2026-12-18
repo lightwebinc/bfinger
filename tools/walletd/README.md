@@ -20,6 +20,12 @@ $ ./walletd
 walletd: main wallet, identity 03…, serving the wire on http://127.0.0.1:3301
 ```
 
+With `-json 127.0.0.1:3321` the same wallet answers both faces: bfinger over
+the wire, and the borg command line and the other b-apps over JSON
+(`json+http://127.0.0.1:3321`), so one wallet serves them all on a private
+chain where no desktop wallet runs. Both are loopback only and carry no
+authentication; the wallet keys its permissions by the caller's originator.
+
 On `main` and `test` the toolbox uses its default public services. For a
 private chain, `-network tstn -arcade http://192.0.2.10:8080` points it at
 an Arcade installation and its chaintracks instead.
@@ -28,6 +34,7 @@ an Arcade installation and its chaintracks instead.
 | --- | --- | --- |
 | `-dir` | `~/.bfinger-walletd` | the root key (`key.hex`, generated at 0600 on first run) and the SQLite storage |
 | `-listen` | `127.0.0.1:3301` | loopback only; the wire carries no authentication |
+| `-json` | none | loopback only: serve the BRC-100 HTTP JSON interface too, the one a desktop wallet serves on `127.0.0.1:3321`, for applications that take a `json+http://` wallet URL |
 | `-network` | `main` | `main`, `test`, `ttn` or `tstn` |
 | `-arcade` | none | `tstn`: the Arcade base URL, for broadcast and merkle proofs |
 | `-chaintracks` | `<arcade>/chaintracks` | `tstn`: the go-chaintracks v2 base URL, without `/v2` |
