@@ -13,9 +13,20 @@ import (
 	"github.com/bsv-blockchain/go-sdk/wallet"
 )
 
-// maxJSONCall bounds one call's body: createAction with its input BEEF, as
-// an array of byte values, is the largest a caller sends.
-const maxJSONCall = 32 << 20
+// maxCall bounds one call's body; maxBEEFCall bounds the two that carry a
+// BEEF (createAction's inputBEEF, internalizeAction's tx), sent by the
+// JSON clients as an array of byte values.
+const (
+	maxCall     = 1 << 20
+	maxBEEFCall = 32 << 20
+)
+
+func callBound(name string) int64 {
+	if name == "createAction" || name == "internalizeAction" {
+		return maxBEEFCall
+	}
+	return maxCall
+}
 
 // The BRC-100 HTTP JSON interface, as a desktop wallet application serves it
 // on loopback (port 3321): each call POSTs its arguments as JSON to
@@ -70,11 +81,11 @@ var jsonCalls = map[string]jsonCall{
 	"getVersion":                   arg(wallet.Interface.GetVersion),
 }
 
-// serveJSON serves w over the JSON interface. Like the wire, it carries no
-// authentication: it is bound to loopback, and the wallet keys what it
-// permits by the originator a caller names.
-func serveJSON(w wallet.Interface) http.Handler {
-	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+// serveJSON serves w over the JSON interface on port. Like the wire, it
+// carries no authentication: it is bound to loopback, local refuses what a
+// web page could send, and the originator is only a label in the log.
+func serveJSON(w wallet.Interface, port string) http.Handler {
+	return local(port, "application/json", http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		name := strings.TrimPrefix(r.URL.Path, "/")
 		if r.Method != http.MethodPost {
 			jsonError(rw, http.StatusMethodNotAllowed, "POST a call")
@@ -85,29 +96,37 @@ func serveJSON(w wallet.Interface) http.Handler {
 			jsonError(rw, http.StatusNotFound, "unknown call")
 			return
 		}
-		body, err := io.ReadAll(io.LimitReader(r.Body, maxJSONCall+1))
-		if err != nil || len(body) > maxJSONCall {
-			jsonError(rw, http.StatusRequestEntityTooLarge, "call too large")
+		body, err := io.ReadAll(http.MaxBytesReader(rw, r.Body, callBound(name)))
+		if err != nil {
+			logf("json %s: body: %v", name, err)
+			jsonError(rw, http.StatusRequestEntityTooLarge, "call too large or not read")
 			return
 		}
 		origin := originator(r)
 		res, err := call(r.Context(), w, body, origin)
 		if err != nil {
-			// The SDK's client reports the status and the body; the log
-			// keeps the reason where an operator reads it too.
-			log.Printf("json %s from %q: %v", name, origin, err)
-			jsonError(rw, http.StatusBadRequest, err.Error())
+			// The detail stays in the log: a client gets a generic answer.
+			logf("json %s from %q: %v", name, origin, err)
+			msg := "the wallet refused the call"
+			if errors.As(err, new(badArgs)) {
+				msg = "the call's arguments do not parse"
+			}
+			jsonError(rw, http.StatusBadRequest, msg)
 			return
 		}
 		out, err := json.Marshal(res)
 		if err != nil {
-			jsonError(rw, http.StatusInternalServerError, err.Error())
+			logf("json %s: answer: %v", name, err)
+			jsonError(rw, http.StatusInternalServerError, "the answer could not be encoded")
 			return
 		}
 		rw.Header().Set("Content-Type", "application/json")
 		_, _ = rw.Write(out)
-	})
+	}))
 }
+
+// logf is log.Printf; a test may replace it.
+var logf = log.Printf
 
 // originator is the caller's name: the Originator header the Go and
 // TypeScript clients send, or else the host of Origin.

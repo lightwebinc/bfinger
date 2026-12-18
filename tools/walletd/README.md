@@ -24,7 +24,14 @@ With `-json 127.0.0.1:3321` the same wallet answers both faces: bfinger over
 the wire, and the borg command line and the other b-apps over JSON
 (`json+http://127.0.0.1:3321`), so one wallet serves them all on a private
 chain where no desktop wallet runs. Both are loopback only and carry no
-authentication; the wallet keys its permissions by the caller's originator.
+authentication, and walletd has no permission layer: any local process can
+spend, and the caller's originator is only a label in the log. Both refuse
+what a web page could send: a `Host` other than the loopback address and
+port served, a `Sec-Fetch-Site` other than `none` or `same-origin`, and a
+`Content-Type` other than `application/json` (the wire:
+`application/octet-stream`). A body is bounded at 1 MiB (32 MiB for
+`createAction` and `internalizeAction`) and read within two minutes. A
+refused call answers generic text; the detail is in walletd's log.
 
 On `main` and `test` the toolbox uses its default public services. For a
 private chain, `-network tstn -arcade http://192.0.2.10:8080` points it at

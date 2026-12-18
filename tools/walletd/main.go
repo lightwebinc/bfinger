@@ -53,6 +53,10 @@ func defaultDir() string {
 	return ".bfinger-walletd"
 }
 
+// readTimeout bounds reading one request, its body included: a caller that
+// sends slowly holds a connection no longer than this.
+const readTimeout = 2 * time.Minute
+
 // checkLoopback holds a listen address to loopback.
 func checkLoopback(flagName, addr string) error {
 	host, _, err := net.SplitHostPort(addr)
@@ -155,10 +159,10 @@ func run(dir, listen, jsonListen, network, arcade, chaintracks string) error {
 	}
 	fmt.Printf("walletd: %s wallet, identity %s, serving the wire on http://%s\n", chain, hex.EncodeToString(id.PublicKey.Compressed()), listen)
 
-	srvs := []*http.Server{{Addr: listen, Handler: serve(w), ReadHeaderTimeout: 5 * time.Second}}
+	srvs := []*http.Server{{Addr: listen, Handler: serve(w, portOf(listen)), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: readTimeout}}
 	if jsonListen != "" {
 		fmt.Printf("walletd: serving the JSON interface on json+http://%s\n", jsonListen)
-		srvs = append(srvs, &http.Server{Addr: jsonListen, Handler: serveJSON(w), ReadHeaderTimeout: 5 * time.Second})
+		srvs = append(srvs, &http.Server{Addr: jsonListen, Handler: serveJSON(w, portOf(jsonListen)), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: readTimeout})
 	}
 	errs := make(chan error, len(srvs))
 	for _, srv := range srvs {

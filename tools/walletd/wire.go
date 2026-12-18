@@ -2,7 +2,6 @@ package main
 
 import (
 	"io"
-	"log"
 	"net/http"
 	"strings"
 
@@ -45,9 +44,9 @@ var callByName = map[string]substrates.Call{
 	"getVersion":                   substrates.CallGetVersion,
 }
 
-func serve(w wallet.Interface) http.Handler {
+func serve(w wallet.Interface, port string) http.Handler {
 	proc := substrates.NewWalletWireProcessor(w)
-	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+	return local(port, "application/octet-stream", http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			http.Error(rw, "wallet wire: POST a call", http.StatusMethodNotAllowed)
 			return
@@ -57,8 +56,8 @@ func serve(w wallet.Interface) http.Handler {
 			http.Error(rw, "wallet wire: unknown call", http.StatusNotFound)
 			return
 		}
-		params, err := io.ReadAll(io.LimitReader(r.Body, 1<<20+1))
-		if err != nil || len(params) > 1<<20 {
+		params, err := io.ReadAll(http.MaxBytesReader(rw, r.Body, callBound(strings.TrimPrefix(r.URL.Path, "/"))))
+		if err != nil {
 			http.Error(rw, "wallet wire: frame too large", http.StatusRequestEntityTooLarge)
 			return
 		}
@@ -69,11 +68,11 @@ func serve(w wallet.Interface) http.Handler {
 		if err != nil {
 			// The SDK's client reports only the status, so the reason is
 			// logged here where an operator can read it.
-			log.Printf("wire %s from %q: %v", strings.TrimPrefix(r.URL.Path, "/"), r.Header.Get("Origin"), err)
-			http.Error(rw, err.Error(), http.StatusBadRequest)
+			logf("wire %s from %q: %v", strings.TrimPrefix(r.URL.Path, "/"), r.Header.Get("Origin"), err)
+			http.Error(rw, "walletd: the wallet refused the call", http.StatusBadRequest)
 			return
 		}
 		rw.Header().Set("Content-Type", "application/octet-stream")
 		_, _ = rw.Write(out)
-	})
+	}))
 }

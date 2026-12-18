@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -36,9 +37,35 @@ func newServer(t *testing.T) (*httptest.Server, *capture) {
 		t.Fatal(err)
 	}
 	c := &capture{Interface: pw}
-	s := httptest.NewServer(serveJSON(c))
+	return start(t, func(port string) http.Handler { return serveJSON(c, port) }), c
+}
+
+// start serves the handler h(port) makes on a loopback port.
+func start(t *testing.T, h func(port string) http.Handler) *httptest.Server {
+	t.Helper()
+	s := httptest.NewUnstartedServer(nil)
+	s.Config.Handler = h(portOf(s.Listener.Addr().String()))
+	s.Start()
 	t.Cleanup(s.Close)
-	return s, c
+	return s
+}
+
+func post(t *testing.T, url, body string, hdr map[string]string) int {
+	t.Helper()
+	req, _ := http.NewRequest(http.MethodPost, url, strings.NewReader(body))
+	for k, v := range hdr {
+		if k == "Host" {
+			req.Host = v
+		} else {
+			req.Header.Set(k, v)
+		}
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode
 }
 
 // The SDK's JSON client, the one bcommon's jsonwallet wraps, round-trips
@@ -84,6 +111,7 @@ func TestJSONBeefArrayAndOrigin(t *testing.T) {
 	s, c := newServer(t)
 	req, _ := http.NewRequest(http.MethodPost, s.URL+"/createAction", strings.NewReader(`{"description":"test action","inputBEEF":[1,2,255]}`))
 	req.Header.Set("Origin", "http://bweb")
+	req.Header.Set("Content-Type", "application/json")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -106,6 +134,7 @@ func TestJSONRefusals(t *testing.T) {
 		{http.MethodPost, "/decrypt", `{"protocolID":[2,"borg drills"],"keyID":"1","ciphertext":[1,2,3]}`, http.StatusBadRequest},
 	} {
 		req, _ := http.NewRequest(tc.method, s.URL+tc.path, strings.NewReader(tc.body))
+		req.Header.Set("Content-Type", "application/json")
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)
@@ -122,5 +151,85 @@ func TestCheckLoopback(t *testing.T) {
 		if err := checkLoopback("json", addr); (err == nil) != ok {
 			t.Errorf("%s: %v", addr, err)
 		}
+	}
+}
+
+// What a web page can send is refused before the wallet sees it, on both
+// faces: a cross-site fetch, a simple (text/plain or form) POST that needs
+// no preflight, a preflight, and a rebound host name.
+func TestBrowserRefused(t *testing.T) {
+	s, c := newServer(t)
+	wire := start(t, func(port string) http.Handler { return serve(c, port) })
+	beef := `{"description":"test action","inputBEEF":[7]}`
+	for _, tc := range []struct {
+		name string
+		base string
+		ct   string
+		hdr  map[string]string
+		want int
+	}{
+		{"json text/plain", s.URL, "", map[string]string{"Content-Type": "text/plain"}, http.StatusUnsupportedMediaType},
+		{"json form", s.URL, "", map[string]string{"Content-Type": "application/x-www-form-urlencoded"}, http.StatusUnsupportedMediaType},
+		{"json cross-site", s.URL, "application/json", map[string]string{"Sec-Fetch-Site": "cross-site"}, http.StatusForbidden},
+		{"json same-site", s.URL, "application/json", map[string]string{"Sec-Fetch-Site": "same-site"}, http.StatusForbidden},
+		{"json rebound host", s.URL, "application/json", map[string]string{"Host": "evil.example:" + portOf(s.Listener.Addr().String())}, http.StatusMisdirectedRequest},
+		{"json other port", s.URL, "application/json", map[string]string{"Host": "127.0.0.1:1"}, http.StatusMisdirectedRequest},
+		{"wire text/plain", wire.URL, "", map[string]string{"Content-Type": "text/plain", "Origin": "https://evil.example"}, http.StatusUnsupportedMediaType},
+		{"wire cross-site", wire.URL, "application/octet-stream", map[string]string{"Sec-Fetch-Site": "cross-site"}, http.StatusForbidden},
+		{"wire rebound host", wire.URL, "application/octet-stream", map[string]string{"Host": "evil.example:" + portOf(wire.Listener.Addr().String())}, http.StatusMisdirectedRequest},
+	} {
+		c.beef = nil
+		hdr := map[string]string{}
+		if tc.ct != "" {
+			hdr["Content-Type"] = tc.ct
+		}
+		for k, v := range tc.hdr {
+			hdr[k] = v
+		}
+		if got := post(t, tc.base+"/createAction", beef, hdr); got != tc.want {
+			t.Errorf("%s: status %d, want %d", tc.name, got, tc.want)
+		}
+		if c.beef != nil {
+			t.Errorf("%s: the wallet was called", tc.name)
+		}
+	}
+	// A preflight is never answered with CORS permission.
+	req, _ := http.NewRequest(http.MethodOptions, s.URL+"/createAction", nil)
+	req.Header.Set("Origin", "https://evil.example")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode == http.StatusOK || resp.Header.Get("Access-Control-Allow-Origin") != "" {
+		t.Errorf("preflight: %d %q", resp.StatusCode, resp.Header.Get("Access-Control-Allow-Origin"))
+	}
+	// localhost and the Go clients' Origin pass.
+	if got := post(t, s.URL+"/getVersion", "{}", map[string]string{"Content-Type": "application/json", "Origin": "http://borg", "Host": "localhost:" + portOf(s.Listener.Addr().String())}); got != http.StatusOK {
+		t.Errorf("localhost: %d", got)
+	}
+}
+
+// Bodies are bounded per call, and a wallet error reaches the client as
+// generic text only.
+func TestBoundsAndGenericErrors(t *testing.T) {
+	s, _ := newServer(t)
+	big := `{"data":"` + strings.Repeat("A", maxCall) + `"}`
+	if got := post(t, s.URL+"/createSignature", big, map[string]string{"Content-Type": "application/json"}); got != http.StatusRequestEntityTooLarge {
+		t.Errorf("1 MiB createSignature: %d", got)
+	}
+	if got := post(t, s.URL+"/createAction", `{"description":"test action","inputBEEF":"`+strings.Repeat("A", maxCall)+`"}`, map[string]string{"Content-Type": "application/json"}); got != http.StatusOK {
+		t.Errorf("1 MiB createAction: %d", got)
+	}
+	req, _ := http.NewRequest(http.MethodPost, s.URL+"/decrypt", strings.NewReader(`{"protocolID":[2,"borg drills"],"keyID":"1","ciphertext":[1,2,3]}`))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if !strings.Contains(string(body), "the wallet refused the call") || strings.Contains(string(body), "decrypt") {
+		t.Errorf("error body %s", body)
 	}
 }
