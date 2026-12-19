@@ -21,7 +21,15 @@ until 1.0, a minor release may change the configuration.
 - Documentation: the Go host leads [docs/self-host.md](docs/self-host.md)
   as the host to deploy, the TypeScript host is marked frozen, and the
   header sources list every kind: `arcade:`, `bhs:`, `wallet:` and a host's
-  own bheaderd (`arcade:http://127.0.0.1:8090`).
+  own bheaderd (`chaintracks:http://127.0.0.1:8090/chaintracks/v2`).
+- Pins bcommon v0.56.1 (was v0.51.0), the version overlay-engine pins, Go
+  and TypeScript (`host/vendor`) alike. No API change reached bfinger.
+
+### Fixed
+
+- A `chaintracks:` header source now reads bheaderd: bcommon v0.51.0 expected
+  every answer wrapped as `{status, value}` and refused bheaderd's bare
+  answers (`header service: tip: status 200 ""`).
 
 ## 0.13.1 - 2026-12-16
 
