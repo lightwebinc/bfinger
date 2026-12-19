@@ -48,3 +48,26 @@ an Arcade installation and its chaintracks instead.
 
 On `tstn` the wallet talks to nothing but Arcade and chaintracks: there is no
 block explorer on a private chain, so there is nothing else to configure.
+
+## On a devchain
+
+A b-app's `devchain` (bcommon's local stand-in chain) is an Arcade and a
+chaintracks v2 service of its own, from the bcommon release that adds the
+chaintracks routes, so walletd runs on it with only `-arcade`, and
+`devchain fund` pays it coin:
+
+```console
+$ devchain -listen 127.0.0.1:8080 &
+$ ./walletd -network tstn -arcade http://127.0.0.1:8080/arcade &
+$ devchain fund -wallet http://127.0.0.1:3301 -sats 100000000
+paid 100000000 sat to the wallet of 02… in 98c7…, mined at height 801; the wallet took it
+```
+
+`fund` hands walletd a mined BRC-29 payment to its identity key, which it
+takes by `internalizeAction` into its default basket. Every transaction
+walletd sends is mined at once; the action reads `completed` after the
+wallet's next proof check, within a minute. Nothing on a devchain is money.
+The chain's journal (`-journal`) keeps what `fund` paid, not what walletd
+spent since, so start walletd with a fresh `-dir` whenever the chain
+restarts. The routes and the headers are in bcommon's
+[docs/devchain.md](https://github.com/lightwebinc/bcommon/blob/main/docs/devchain.md).
