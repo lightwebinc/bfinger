@@ -114,7 +114,7 @@ that prints `VERIFIED`. An explicit `header_url` always wins.
 | `woc:main`, `woc:test` | the public WhatsOnChain API | every header is hashed and must meet its own target and the network floor |
 | `chaintracks:https://host/v2` | a chaintracks v2 service | as WhatsOnChain |
 | `arcade:https://host` | an arcade installation's chaintracks server | as WhatsOnChain |
-| `arcade:http://127.0.0.1:8090` | bheaderd, a host's own header daemon, which follows several sources and answers arcade's routes | as WhatsOnChain |
+| `chaintracks:http://127.0.0.1:8090/chaintracks/v2` | bheaderd, a host's own header daemon, which follows several sources (`arcade:http://127.0.0.1:8090` reads it too) | as WhatsOnChain |
 | `bhs:https://host:8080` | a block-headers-service | as WhatsOnChain |
 | `wallet:http://127.0.0.1:3321` | a BRC-100 wallet's HTTP interface, the headers the wallet follows | as WhatsOnChain: the wallet answers each header's 80 bytes |
 | `https://bridge.example.net` | an overlay bridge's `/v1` routes (bheaderd serves them too) | roots only, taken as given: the bridge checked the work when it received them |

@@ -184,7 +184,7 @@ is the root of trust for every VERIFIED.
 | `woc:main`, `woc:test` | the public WhatsOnChain API | each header is hashed here and must carry the work its bits claim; on `main` it must also claim at least difficulty 4e9 |
 | `chaintracks:https://host/v2` | a chaintracks v2 service, public or your own | the same, at the configured `network` |
 | `arcade:https://host` | the chaintracks server an arcade installation carries (`/chaintracks/v2` is added) | the same |
-| `arcade:http://127.0.0.1:8090` | bheaderd, the header daemon a host runs for itself ([bheader](https://github.com/lightwebinc/bheader)); it answers the same routes as arcade's server | the same |
+| `chaintracks:http://127.0.0.1:8090/chaintracks/v2` | bheaderd, the header daemon a host runs for itself ([bheader](https://github.com/lightwebinc/bheader)), at its chaintracks v2 routes. It also answers arcade's routes, so `arcade:http://127.0.0.1:8090` reads the same daemon | the same |
 | `bhs:https://host:8080` | a block-headers-service (`/api/v1` is added to a URL with no path), one that needs no token | the same |
 | `wallet:http://127.0.0.1:3321` | a BRC-100 wallet's HTTP interface: the headers your wallet already follows | the same: the wallet answers each header's 80 bytes, and they are hashed here |
 | `https://host:port` | the native header read API (`GET /v1/tip`, `GET /v1/root/{height}`) of an overlay bridge or of bheaderd | nothing further: it serves roots, not headers, so run it yourself |
@@ -193,7 +193,7 @@ A source that serves headers cannot lie about a root without mining a header at
 the floor, about 1.7e19 hashes on mainnet. For the strongest check, run your
 own header daemon (bheaderd, following several sources run by different
 parties), chaintracks service or node. On a server that runs one, point
-`header_url` at it: `arcade:http://127.0.0.1:8090`. A header that fails the check is an error
+`header_url` at it: `chaintracks:http://127.0.0.1:8090/chaintracks/v2`. A header that fails the check is an error
 (exit 2), never a refusal: a lying source is not a failed proof.
 
 ## Environment variables
