@@ -53,7 +53,7 @@ It never takes `latest`: run it by digest. On a server with Docker, ports 80
 and 443 free, and a DNS name pointing at it:
 
 ```console
-$ V=0.13.1
+$ V=0.14.0
 $ curl -fsSLO https://raw.githubusercontent.com/lightwebinc/bfinger/v$V/deploy/engine/compose.yaml
 $ docker pull ghcr.io/lightwebinc/finger-host:$V-engine     # prints the digest
 $ mkdir site
@@ -83,7 +83,7 @@ which can be older than `<version>`. The image says what it holds:
 ```console
 $ docker image inspect --format '{{json .Config.Labels}}' registry.example.com/finger-host@sha256:<the digest>
 {...,"io.github.lightwebinc.bheader.version":"v0.4.0","io.github.lightwebinc.overlay-engine.version":"v0.33.3",...}
-$ docker compose logs host | grep 'finger module mounted'      # build="github.com/lightwebinc/bfinger v0.13.1"
+$ docker compose logs host | grep 'finger module mounted'      # build="github.com/lightwebinc/bfinger v0.14.0"
 ```
 
 Every service runs with no Linux capabilities (Caddy keeps the one that
