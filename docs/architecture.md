@@ -17,8 +17,8 @@ movement, and the standards in play. Why it is built this way is in
 | Wallet | Embedded (bfinger's own key and coin) or a BRC-100 wallet over the wire (`wallet = wire`) |
 | Settlement leg | Where mined transactions go: an arcade installation (`arcade:`, the public one by default), an ARC installation (`arc:`), a node's RPC (`rpc:`) or a bare EF ingress (`tcp:`) |
 | Chain view | Where transactions, proofs and spends are read: WhatsOnChain by default, or a node's asset API (`chain`); every proof checked against the header source |
-| Header source | Where proofs are checked: WhatsOnChain, a chaintracks service, or an overlay bridge ([below](#header-sources)) |
-| Overlay host | Any host carrying `tm_finger` (admission) and `ls_finger` (lookup): the reference overlay host with the TypeScript module (image `ghcr.io/lightwebinc/finger-host`), or a Go host that mounts the Go module (`module/`) |
+| Header source | Where proofs are checked: WhatsOnChain, a chaintracks or arcade header service, a block-headers-service, your BRC-100 wallet (`wallet:`), the host's own header daemon bheaderd, or an overlay bridge ([below](#header-sources)) |
+| Overlay host | Any host carrying `tm_finger` (admission) and `ls_finger` (lookup). The one to deploy is the Go host: overlay-engine with the Go module (`module/`) mounted and bheaderd beside it, no database (`deploy/engine`, image `ghcr.io/lightwebinc/finger-host:<version>-engine`). The TypeScript host (image `ghcr.io/lightwebinc/finger-host:<version>`) is frozen |
 | Facade | Where objects are submitted: `POST /submit` on a host, or on an overlay bridge in front of one |
 | Overlay bridge | Multicast shape only: the facade, the object feed into its host, and a header API |
 | Subject domain | Serves `manifest.json` and the handle resolve answer (`bfinger domain-docs` writes both) |
@@ -34,7 +34,7 @@ flowchart LR
     nod["WhatsOnChain, or a node's RPC and asset API"]
     chn["BSV chain"]
   end
-  hs["Header source: WhatsOnChain or chaintracks"]
+  hs["Header source: bheaderd, a header service, a wallet or WhatsOnChain"]
   subgraph solo["Standalone shape"]
     h1["Overlay host, its own /submit"]
     h1b["Another host"]
@@ -80,12 +80,12 @@ swapped or lost without anyone reconfiguring.
 | --- | --- | --- |
 | Facade | the host's own `/submit` | an overlay bridge's `/submit`, which admits to its local host and publishes the object once to the network |
 | How other hosts get objects | they catch up from a peer with GASP | the network delivers each object to every subscribed host's bridge, which submits it to its host |
-| Host header source | WhatsOnChain or chaintracks | the bridge's own header API |
-| Reader header source | WhatsOnChain or chaintracks | any of the three, including a bridge's `/v1` |
+| Host header source | bheaderd beside the host, following several sources | the bridge's own header API |
+| Reader header source | any of them ([configuration.md](configuration.md#header-sources)): WhatsOnChain, a header service, your wallet, or a host's bheaderd | the same, or a bridge's `/v1` |
 
 **Standalone.** One host with no network behind it is a complete deployment
-([self-host.md](self-host.md): the `finger-host` image, MySQL and Caddy in one
-compose stack). A second host catches up with GASP: it receives unspent outputs
+([self-host.md](self-host.md): the Go host, bheaderd and Caddy in one compose
+stack, no database). A second host catches up with GASP: it receives unspent outputs
 only (every carrier, but only each identity's current token) and rebuilds each
 chain from them, as it does on restart. Kills reach it too: a sweep's
 tombstone is an unspent topic output, so sync carries the sweep, and the host
@@ -113,7 +113,11 @@ that prints `VERIFIED`. An explicit `header_url` always wins.
 | --- | --- | --- |
 | `woc:main`, `woc:test` | the public WhatsOnChain API | every header is hashed and must meet its own target and the network floor |
 | `chaintracks:https://host/v2` | a chaintracks v2 service | as WhatsOnChain |
-| `https://bridge.example.net` | an overlay bridge's `/v1` routes | roots only, taken as given: the bridge checked the work when it received them |
+| `arcade:https://host` | an arcade installation's chaintracks server | as WhatsOnChain |
+| `arcade:http://127.0.0.1:8090` | bheaderd, a host's own header daemon, which follows several sources and answers arcade's routes | as WhatsOnChain |
+| `bhs:https://host:8080` | a block-headers-service | as WhatsOnChain |
+| `wallet:http://127.0.0.1:3321` | a BRC-100 wallet's HTTP interface, the headers the wallet follows | as WhatsOnChain: the wallet answers each header's 80 bytes |
+| `https://bridge.example.net` | an overlay bridge's `/v1` routes (bheaderd serves them too) | roots only, taken as given: the bridge checked the work when it received them |
 
 The `network` key (`main` by default, `test`, `regtest`) sets the proof-of-work
 floor (mainnet difficulty 4e9, far below any real mainnet block and far above

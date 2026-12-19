@@ -89,7 +89,7 @@ worked example in the pattern paper
 | Container | `docker run --rm -it ghcr.io/lightwebinc/bfinger alice@example.com` (linux/amd64, linux/arm64) |
 | Binary | [Releases](https://github.com/lightwebinc/bfinger/releases): static builds for Linux and macOS, amd64 and arm64, with `SHA256SUMS` |
 | Go | `go install github.com/lightwebinc/bfinger/cmd/bfinger@latest` (Go 1.27.2 or later) |
-| A host of your own | `HOST=finger.example.com docker compose up -d` with the release's `compose.yaml` ([docs/self-host.md](docs/self-host.md)), or one CloudFormation stack on AWS ([deploy/aws](deploy/aws/README.md)) |
+| A host of your own | the Go host image `ghcr.io/lightwebinc/finger-host:<version>-engine` (overlay-engine and bheaderd, no database) with `deploy/engine/compose.yaml` ([docs/self-host.md](docs/self-host.md)); the frozen TypeScript host still runs from the release's `compose.yaml` or one CloudFormation stack on AWS ([deploy/aws](deploy/aws/README.md)) |
 
 ## Documentation
 
@@ -117,9 +117,11 @@ Built and working end to end: the reader (lookups, `verify`, `-watch`,
 `domain-docs`, `serve-wallet`, `grant`, `deliver`, `open`, `inbox`),
 sub-stores, private stores (a salted root, sealed content, granted to one
 reader at a time and anchored on chain), and the host: the Go module under
-`module/`, mounted by overlay-engine. The two TypeScript host modules under
-`host/` are frozen; the `finger-host` image and the one-file host stack
-(`deploy/compose.yaml`) run them.
+`module/`, mounted by overlay-engine. The host to deploy is the Go host
+image, `finger-host:<version>-engine`: overlay-engine with the module and
+the header daemon bheaderd, no database (`deploy/engine`). The two
+TypeScript host modules under `host/` are frozen; the `finger-host:<version>`
+image and the one-file host stack (`deploy/compose.yaml`) run them.
 
 Designed, not built yet: handle-certificate verification (BRC-52: the check is
 in bcommon's `resolve` package; the reader does not call it yet), a messagebox for payment

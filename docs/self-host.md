@@ -12,9 +12,10 @@ the host `finger.example.com`.
 flowchart LR
   U[Readers and publishers] -->|HTTPS| C[caddy]
   C -->|"/.well-known and manifest.json"| S[site directory]
-  C -->|"/submit and /lookup"| H["host: finger-host"]
-  H --> D[(mysql)]
-  H -->|"headers, proof of work checked"| W[header source]
+  C -->|"/submit and /lookup"| H["host: overlay-engine, finger module"]
+  H --> V[(store volume)]
+  H -->|"merkle roots"| B["headers: bheaderd"]
+  B -->|"headers, every one checked"| W[header sources]
   M[example.com manifest] -.->|names the host| C
   %% The last node is an invisible spacer in the rightmost rank: the rendered
   %% viewer places its zoom and pan controls over the bottom-right corner.
@@ -38,6 +39,117 @@ every header it answers is checked for proof of work (see
 and Linux.
 
 ## 2. Run a host
+
+The host to run is the Go host: [overlay-engine](https://github.com/lightwebinc/overlay-engine),
+the Go overlay host, with this repository's Go module (`module/`) mounted,
+and the header daemon `bheaderd` ([bheader](https://github.com/lightwebinc/bheader))
+beside it ([deploy/engine](../deploy/engine)). It has no database and no
+password; the engine keeps its own store on a named volume and reads merkle
+roots from `bheaderd`, which checks every header it takes for its work. The
+TypeScript host is frozen: bug fixes only ([below](#the-frozen-typescript-host)).
+
+Each release publishes the image as `ghcr.io/lightwebinc/finger-host:<version>-engine`.
+It never takes `latest`: run it by digest. On a server with Docker, ports 80
+and 443 free, and a DNS name pointing at it:
+
+```console
+$ V=0.13.1
+$ curl -fsSLO https://raw.githubusercontent.com/lightwebinc/bfinger/v$V/deploy/engine/compose.yaml
+$ docker pull ghcr.io/lightwebinc/finger-host:$V-engine     # prints the digest
+$ mkdir site
+$ cat > .env <<'ENV'
+HOST=finger.example.com
+FINGER_HOST_IMAGE=ghcr.io/lightwebinc/finger-host@sha256:<the digest>
+HEADER_SOURCES=bulk=https://bulk.example.net/blockheaders,chaintracks=https://headers.example.net/chaintracks/v2
+ENV
+$ docker compose up -d --wait
+```
+
+Create `site` first: a bind-mount directory that does not exist is created
+owned by root, and step 3 could not write into it. To build the image
+yourself instead, from a checkout:
+
+```console
+$ docker build -f deploy/engine/Dockerfile -t registry.example.com/finger-host:engine deploy/engine
+$ docker push registry.example.com/finger-host:engine     # prints the digest
+```
+
+The image holds two commands, each built from its own release (the
+Dockerfile's `ENGINE_VERSION` and `BHEADER_VERSION`). A published
+`finger-host:<version>-engine` is this Dockerfile at that bfinger release;
+the finger module inside is the one its overlay-engine release requires,
+which can be older than `<version>`. The image says what it holds:
+
+```console
+$ docker image inspect --format '{{json .Config.Labels}}' registry.example.com/finger-host@sha256:<the digest>
+{...,"io.github.lightwebinc.bheader.version":"v0.4.0","io.github.lightwebinc.overlay-engine.version":"v0.33.3",...}
+$ docker compose logs host | grep 'finger module mounted'      # build="github.com/lightwebinc/bfinger v0.13.1"
+```
+
+Every service runs with no Linux capabilities (Caddy keeps the one that
+binds ports 80 and 443) and `no-new-privileges`; `host` and `headers` also
+have a read-only root file system.
+
+| Service | What it is |
+| --- | --- |
+| `host` | overlay-engine with `OVERLAY_MODULES=finger`: admits records, answers lookups, checks every proof against `headers`. Healthy when `/readyz` answers |
+| `headers` | `bheaderd`: takes block headers from `HEADER_SOURCES`, checks every one for its work, and answers the engine. Healthy once it has passed its release's last checkpoint; a first start reads the whole chain (seconds from a `bulk` source, minutes from a `chaintracks` or `woc` source alone) |
+| `caddy` | TLS for `HOST` (certificate fetched on first start), the handle resolve endpoint, `manifest.json`, and CORS so a web page can read the host; it also lets only `SYNC_ALLOW` reach the two catch-up routes |
+
+| Variable | Default | |
+| --- | --- | --- |
+| `HOST` | none, required | this server's DNS name; several, comma-separated, are allowed |
+| `FINGER_HOST_IMAGE` | none, required | the image, by digest (`name@sha256:...`) |
+| `HEADER_SOURCES` | none, required | comma-separated `kind=URL`: `bulk=` (static header files, read once at start), `chaintracks=` (the base of a service's chaintracks v2 routes, followed for as long as the host runs) `woc=` (the WhatsOnChain API for one network, `https://api.whatsonchain.com/v1/bsv/main`, spelled as the API spells its file URLs; followed as long as the host runs) and `teranode=` (a Teranode node's asset service, `http://node.example.net:8090/api/v1`; followed as long as the host runs). Name at least one followed source (`chaintracks`, `woc` or `teranode`), or the tip never moves; name several, run by different parties, so that none can stall the host by withholding |
+| `NETWORK` | `main` | `main` or `test` |
+| `SYNC_PEERS` | none | hosts to catch up from, `https://other-host.example.net` (origins, no path) |
+| `SYNC_ALLOW` | none | the IPv4 addresses those hosts call from, space-separated (`192.0.2.10 198.51.100.7`): only they may list and fetch this host's objects |
+| `STORE_CACHE_MB` | `64` | the index cache, sized for a 1 GiB server |
+
+State is in four named volumes: `store` (the index and the BEEF files),
+`backup` (checkpoints), `headers` (about 80 MB for mainnet) and `caddy`
+(the certificate). `docker compose down -v` deletes them all.
+
+### Catching up from another host
+
+Catching up needs no trigger: with `SYNC_PEERS` set, the engine pulls what
+it lacks from each peer once at start and every minute after, and each
+object goes through the same admission as a submission. Each host names the
+other in `SYNC_PEERS` and the other's address in `SYNC_ALLOW`.
+
+**Peers must connect over IPv4.** Docker passes an inbound IPv6 connection
+to Caddy through its own proxy, so Caddy sees Docker's bridge gateway
+instead of the peer, and the peer is answered 403. That fails closed: a
+peer reached only over IPv6 does not sync, and nothing is exposed. Give a
+peer's name an A record (the engine calls out over IPv4 unless Docker's
+network has IPv6), list only public IPv4 addresses in `SYNC_ALLOW`, and
+never a private or gateway address, which would admit every IPv6 caller.
+
+A backup is a checkpoint the engine writes while it runs (the route
+answers inside the container only). It lands in the `backup` volume, apart
+from the store, and is only a backup once it is off the server:
+
+```console
+$ docker compose exec host wget -q -O - --header 'Content-Type: application/json' \
+    --post-data '{"name":"2026-01-31"}' http://127.0.0.1:8280/admin/checkpoint
+$ docker compose cp host:/var/lib/overlay-engine-backup/2026-01-31 ./checkpoint-2026-01-31
+$ tar -czf checkpoint-2026-01-31.tgz checkpoint-2026-01-31
+$ scp checkpoint-2026-01-31.tgz backup.example.net:finger/       # anywhere that is not this server
+```
+
+A checkpoint copies every BEEF file, so remove old ones from the volume
+(`docker compose exec host rm -r /var/lib/overlay-engine-backup/<name>`).
+To restore, copy one back into the volume, stop `host`, and run
+`overlay-engine store restore <dir> -yes` with the store's two URLs.
+
+The frozen TypeScript host's records do not move by themselves: the two
+hosts keep different stores. A new Go host fills from a peer, or the owner
+re-sends with `bfinger publish -resume`.
+
+### The frozen TypeScript host
+
+The reference overlay host with the TypeScript module, MySQL and Caddy, in
+the release's `compose.yaml`. It still runs, and takes bug fixes only.
 
 On AWS, one CloudFormation stack builds the server and starts all of this:
 [deploy/aws](../deploy/aws/README.md). Anywhere else, on a server with
@@ -73,7 +185,7 @@ Settings, all optional except `HOST`:
 | `DB_BUFFER_POOL` | `128M` | MySQL's InnoDB buffer pool, sized for a 1 GiB host; raise it on a bigger one |
 | `FINGER_HOST_IMAGE` | this release's `finger-host` (`latest` in the repository copy) | the image to run |
 
-### Catching up from another host
+#### Catching up from another host (TypeScript)
 
 A new host fills itself from an existing one with GASP. Name the peer in
 `SYNC_PEERS`, set `ADMIN_TOKEN`, and trigger the sync from inside the
@@ -96,114 +208,6 @@ move between hosts; only the spent tokens do not, and no reader needs them.
 After the resulting `no-current` refusals settle, `ls_finger` rebuilds each
 chain from its carriers without a restart (see
 [host/README.md](../host/README.md#restore-and-catch-up)).
-
-### The Go host
-
-The same host on [overlay-engine](https://github.com/lightwebinc/overlay-engine),
-the Go overlay host, with this repository's Go module (`module/`) mounted:
-[deploy/engine](../deploy/engine). It has no database and no password; the
-engine keeps its own store on a named volume and reads merkle roots from a
-header daemon ([bheader](https://github.com/lightwebinc/bheader)) beside it.
-
-```mermaid
-flowchart LR
-  U[Readers and publishers] -->|HTTPS| C[caddy]
-  C -->|"/.well-known and manifest.json"| S[site directory]
-  C -->|"/submit and /lookup"| H["host: overlay-engine, finger module"]
-  H --> V[(store volume)]
-  H -->|"merkle roots"| B["headers: bheaderd"]
-  B -->|"headers, every one checked"| W[header sources]
-  %% The last node is an invisible spacer in the rightmost rank: the rendered
-  %% viewer places its zoom and pan controls over the bottom-right corner.
-  B ~~~ pad
-  pad["&nbsp;<br/>&nbsp;<br/>&nbsp;<br/>&nbsp;<br/>&nbsp;"]:::pad
-  classDef pad fill:none,stroke:none,color:transparent
-```
-
-No image of it is published yet: build it once, push it to a registry you
-control, and run it by digest.
-
-```console
-$ docker build -f deploy/engine/Dockerfile -t registry.example.com/finger-host:engine deploy/engine
-$ docker push registry.example.com/finger-host:engine     # prints the digest
-$ mkdir site
-$ cat > .env <<'ENV'
-HOST=finger.example.com
-FINGER_HOST_IMAGE=registry.example.com/finger-host@sha256:<the digest>
-HEADER_SOURCES=bulk=https://bulk.example.net/blockheaders,chaintracks=https://headers.example.net/chaintracks/v2
-ENV
-$ docker compose -f deploy/engine/compose.yaml --project-directory . up -d --wait
-```
-
-The image holds two commands, each built from its own release (the
-Dockerfile's `ENGINE_VERSION` and `BHEADER_VERSION`). A published
-`finger-host:<version>-engine` is this Dockerfile at that bfinger release;
-the finger module inside is the one its overlay-engine release requires,
-which can be older than `<version>`. The image says what it holds:
-
-```console
-$ docker image inspect --format '{{json .Config.Labels}}' registry.example.com/finger-host@sha256:<the digest>
-{"io.github.lightwebinc.bfinger.version":"0.13.0","io.github.lightwebinc.bheader.version":"v0.2.0","io.github.lightwebinc.overlay-engine.version":"v0.31.1",...}
-$ docker compose logs host | grep 'finger module mounted'      # build="github.com/lightwebinc/bfinger v0.12.0"
-```
-
-Every service runs with no Linux capabilities (Caddy keeps the one that
-binds ports 80 and 443) and `no-new-privileges`; `host` and `headers` also
-have a read-only root file system.
-
-| Service | What it is |
-| --- | --- |
-| `host` | overlay-engine with `OVERLAY_MODULES=finger`: admits records, answers lookups, checks every proof against `headers`. Healthy when `/readyz` answers |
-| `headers` | `bheaderd`: takes block headers from `HEADER_SOURCES`, checks every one for its work, and answers the engine. Healthy once it has passed its release's last checkpoint; a first start reads the whole chain (seconds from a `bulk` source, minutes from a `chaintracks` or `woc` source alone) |
-| `caddy` | as above; it also lets only `SYNC_ALLOW` reach the two catch-up routes |
-
-| Variable | Default | |
-| --- | --- | --- |
-| `HOST` | none, required | this server's DNS name; several, comma-separated, are allowed |
-| `FINGER_HOST_IMAGE` | none, required | the image, by digest (`name@sha256:...`) |
-| `HEADER_SOURCES` | none, required | comma-separated `kind=URL`: `bulk=` (static header files, read once at start), `chaintracks=` (the base of a service's chaintracks v2 routes, followed for as long as the host runs) and `woc=` (the WhatsOnChain API for one network, `https://api.whatsonchain.com/v1/bsv/main`, spelled as the API spells its file URLs; followed as long as the host runs). Name at least one followed source (`chaintracks` or `woc`), or the tip never moves; name several, run by different parties, so that none can stall the host by withholding |
-| `NETWORK` | `main` | `main` or `test` |
-| `SYNC_PEERS` | none | hosts to catch up from, `https://other-host.example.net` (origins, no path) |
-| `SYNC_ALLOW` | none | the IPv4 addresses those hosts call from, space-separated (`192.0.2.10 198.51.100.7`): only they may list and fetch this host's objects |
-| `STORE_CACHE_MB` | `64` | the index cache, sized for a 1 GiB server |
-
-State is in four named volumes: `store` (the index and the BEEF files),
-`backup` (checkpoints), `headers` (about 80 MB for mainnet) and `caddy`
-(the certificate). `docker compose down -v` deletes them all.
-
-Catching up needs no trigger: with `SYNC_PEERS` set, the engine pulls what
-it lacks from each peer once at start and every minute after, and each
-object goes through the same admission as a submission. Each host names the
-other in `SYNC_PEERS` and the other's address in `SYNC_ALLOW`.
-
-**Peers must connect over IPv4.** Docker passes an inbound IPv6 connection
-to Caddy through its own proxy, so Caddy sees Docker's bridge gateway
-instead of the peer, and the peer is answered 403. That fails closed: a
-peer reached only over IPv6 does not sync, and nothing is exposed. Give a
-peer's name an A record (the engine calls out over IPv4 unless Docker's
-network has IPv6), list only public IPv4 addresses in `SYNC_ALLOW`, and
-never a private or gateway address, which would admit every IPv6 caller.
-
-A backup is a checkpoint the engine writes while it runs (the route
-answers inside the container only). It lands in the `backup` volume, apart
-from the store, and is only a backup once it is off the server:
-
-```console
-$ docker compose exec host wget -q -O - --header 'Content-Type: application/json' \
-    --post-data '{"name":"2026-01-31"}' http://127.0.0.1:8280/admin/checkpoint
-$ docker compose cp host:/var/lib/overlay-engine-backup/2026-01-31 ./checkpoint-2026-01-31
-$ tar -czf checkpoint-2026-01-31.tgz checkpoint-2026-01-31
-$ scp checkpoint-2026-01-31.tgz backup.example.net:finger/       # anywhere that is not this server
-```
-
-A checkpoint copies every BEEF file, so remove old ones from the volume
-(`docker compose exec host rm -r /var/lib/overlay-engine-backup/<name>`).
-To restore, copy one back into the volume, stop `host`, and run
-`overlay-engine store restore <dir> -yes` with the store's two URLs.
-
-The frozen TypeScript host's records do not move by themselves: the two
-hosts keep different stores. A new Go host fills from a peer, or the owner
-re-sends with `bfinger publish -resume`.
 
 ## 3. Make your domain answer
 
