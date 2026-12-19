@@ -12,6 +12,17 @@ until 1.0, a minor release may change the configuration.
   `json+http` wallet clients such as the borg command line use the same
   wallet on a private chain.
 
+### Changed
+
+- `deploy/engine`: the Go host image builds overlay-engine v0.33.3 (was
+  v0.31.1), whose finger module is bfinger v0.13.1, and bheaderd v0.4.0
+  (was v0.2.0). `HEADER_SOURCES` takes a fourth kind, `teranode=` (a
+  Teranode node's asset service).
+- Documentation: the Go host leads [docs/self-host.md](docs/self-host.md)
+  as the host to deploy, the TypeScript host is marked frozen, and the
+  header sources list every kind: `arcade:`, `bhs:`, `wallet:` and a host's
+  own bheaderd (`arcade:http://127.0.0.1:8090`).
+
 ## 0.13.1 - 2026-12-16
 
 ### Fixed

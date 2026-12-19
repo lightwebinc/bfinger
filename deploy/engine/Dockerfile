@@ -18,8 +18,8 @@
 # beside this one. See docs/self-host.md.
 
 FROM --platform=$BUILDPLATFORM ghcr.io/lightwebinc/mirror/golang:1.27-alpine@sha256:cb67d552492e97d53bd3b48dd97f8dcb7c18db39fcc5d946c2e8e6524bc31253 AS builder
-ARG ENGINE_VERSION=v0.31.1
-ARG BHEADER_VERSION=v0.2.0
+ARG ENGINE_VERSION=v0.33.3
+ARG BHEADER_VERSION=v0.4.0
 # The platform BuildKit is building for. Declared without a value: a
 # default here would replace BuildKit's value, and every platform's image
 # would carry binaries for the default architecture.
@@ -71,8 +71,8 @@ USER 65532:65532
 # bfinger release the image was published for (it names this Dockerfile and
 # compose file, not the module inside), then the two releases built in.
 ARG VERSION=dev
-ARG ENGINE_VERSION=v0.31.1
-ARG BHEADER_VERSION=v0.2.0
+ARG ENGINE_VERSION=v0.33.3
+ARG BHEADER_VERSION=v0.4.0
 LABEL org.opencontainers.image.title="finger-host (overlay-engine)" \
       org.opencontainers.image.source="https://github.com/lightwebinc/bfinger" \
       org.opencontainers.image.licenses="Apache-2.0" \
