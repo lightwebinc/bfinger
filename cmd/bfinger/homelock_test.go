@@ -101,6 +101,7 @@ func TestHomeIsLockedOneCommandAtATime(t *testing.T) {
 		{"kill", "-yes"},
 		{"pay", "bob@example.com", "1000", "-yes"},
 		{"receive", "payment.json"},
+		{"reclaim", "-yes"},
 		{"publish"},
 		{"link", "add", "bob@example.com", "-yes"},
 		{"grant", "notes", "bob@example.com"},
@@ -117,7 +118,7 @@ func TestHomeIsLockedOneCommandAtATime(t *testing.T) {
 	}
 	// Every owner command is either refused above or named read-only.
 	tried := map[string]bool{"init": true, "fund": true, "create": true, "status": true, "rotate": true, "retire": true, "kill": true,
-		"pay": true, "receive": true, "publish": true, "link": true, "grant": true, "deliver": true, "open": true, "inbox": true, "serve-wallet": true}
+		"pay": true, "receive": true, "reclaim": true, "publish": true, "link": true, "grant": true, "deliver": true, "open": true, "inbox": true, "serve-wallet": true}
 	for name := range ownerCommands {
 		if !tried[name] && !readOnlyCommands[name] {
 			t.Errorf("owner command %q is neither tried against a held home nor read-only", name)

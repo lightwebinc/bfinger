@@ -314,9 +314,7 @@ precedent; nothing in the code speaks them.
 
 ## Seams
 
-Designed, not built: a messagebox for payment notices
-(bbox, a sibling application; `pay` writes its notice to a local file until it
-delivers over one); delegation and the `grants` and `media` stores
+Designed, not built: delegation and the `grants` and `media` stores
 (stores themselves, and the `links` store, are built; a link is checked
 two-sided only between bfinger identities); hooks on a verified change; [host-side
 charging](#host-side-charging-a-seam).
@@ -327,4 +325,10 @@ revocation outpoint your node shows spent refuses the name as `REFUSED-KEY`;
 an answer with no certificate is reported as `absent` and read as before,
 since no certificates are issued yet), and the reader's kill check
 (`-kill-check`: your own node is asked whether the carrier's funding output
-was swept by a mined transaction, `REFUSED-KILLED`; never a public index).
+was swept by a mined transaction, `REFUSED-KILLED`; never a public index),
+and the payment notice's bbox seam: a record that names an `office` is paid
+inside an envelope to that office, never broadcast by the payer (bbox
+specification section 10), and `grant`/`deliver -office` send a delivery the
+same way. bbox's own publisher (`send`) and record package (`boxrec`) do it,
+imported by one file, `cmd/bfinger/office.go`, which `make deps-check` keeps
+the only importer.
