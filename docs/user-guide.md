@@ -261,6 +261,18 @@ check passing before the token has a proof. It is normally seen only from
 publishers using `proofs = async`, and lasts until they re-publish with the
 proof (section 8), which can be well after the block.
 
+A killed identity reads as `NO-TOKEN` from a host that honors the kill. SPV
+cannot show that an output is unspent, so a reader that does not trust its
+host to have honored it adds `-kill-check`: your own node (`asset`, or the
+`asset:` entries of `chain`; never a public index, since the question names
+whose record you are reading) is asked whether the carrier's funding output
+was spent by a mined transaction other than the carrier. That is the owner's
+kill, `REFUSED-KILLED`, and the record's content is not reported. The
+spender is fetched and must spend that output, and its proof must verify
+against your headers. A spend not mined yet prints a warning on standard
+error and does not refuse, and a node that cannot answer is a transport failure (exit
+2). With no node configured, `-kill-check` is a usage error.
+
 ### The refusal vocabulary
 
 | Code | What it means | What to do |
@@ -282,6 +294,7 @@ proof (section 8), which can be well after the block.
 | `REFUSED-WITNESS` | The witness does not hash to the previous commitment. | Do not trust it. |
 | `REFUSED-MINEABLE` | The carrier could reach the chain. | Do not trust it. |
 | `REFUSED-RETIRED` | Your pin store says this address was retired. | Correct. |
+| `REFUSED-KILLED` | Only with `-kill-check`: your own node shows the carrier's funding output spent by a mined transaction, the owner's kill. The host should have stopped serving it. | Correct for a killed identity. Tell the host operator. |
 | `UNSUPPORTED` | A store only: a feature this build lacks. The record verified. | Upgrade the reader. |
 | `ERROR` | A store only: its fetch failed, the header source did not answer for it, or it exceeds the run's 16 MiB fetch budget. | Try again later. |
 
@@ -788,7 +801,8 @@ learn the address was retired rather than absent.
 `bfinger kill -confirm KILL -yes` is **irreversible**. It settles one sweep
 per funding tree, spending every output, waits for each to be mined and
 publishes it. Every carrier those trees funded becomes a double spend, hosts
-drop the records, and readers get `NO-TOKEN`. Without `-yes` (under
+drop the records, and readers get `NO-TOKEN` (or `REFUSED-KILLED`, from a
+reader that asks its own node with `-kill-check`, section 5). Without `-yes` (under
 `funding = home`) it prints each sweep and sends nothing. Mechanics and
 recovery: [docs/owner-flow.md](owner-flow.md).
 
@@ -828,8 +842,27 @@ publish; without it, readers use your key and `-host`. What a reader checks:
   `endpoint echoed "bob" at "example.com", not the handle asked for`.
 - `identityKey` is 66 hex characters beginning `02` or `03`; `metanetHandles`
   must have major version 1; `revoked: true` or HTTP 410 is a revocation and
-  HTTP 404 means not registered; `ttl` is not acted on; a `certificate` is
-  kept and not verified (section 12).
+  HTTP 404 means not registered; `ttl` is not acted on.
+- **The handle certificate**, where the manifest declares a certifier
+  (`metanet.trust`): a `certificate` in the answer must pass BRC-169 section
+  4.1 (the certifier's signature, the certifier is the domain's key, the
+  handle and domain, the subject is the `identityKey`), and its revocation
+  outpoint is asked of your own node (`asset`, or the `asset:` entries of
+  `chain`). A certificate that fails, or one your node shows revoked, refuses
+  the name as `REFUSED-KEY` before any host is asked. No certificate (or
+  `{}`) is read as before, the domain's word, and `-json` says
+  `"certificate": "absent"`; `"none"` is a domain with no certifier,
+  `"signed"` a certificate whose revocation no node of yours answered, and
+  `"verified"` all five checks. A lookup prints a one-line warning on
+  standard error for `absent` and `signed`.
+- **Sending value or a store key.** `pay` and `grant` to a handle on a
+  domain that declares a certifier need its certificate checked whole:
+  `absent` (no certificate, which is what a stripped one looks like) and
+  `signed` are refused, naming the identity key, which you can give
+  directly once you have checked it out of band. `-allow-uncertified` takes
+  the domain's word for one run. A domain that issues no certificates yet,
+  such as one that only declares its certifier, is refused this way by
+  default.
 
 ## 10. Payments
 
@@ -896,9 +929,8 @@ config makes that exit 2.
 
 ### Seams
 
-Designed and hooked, not built: BRC-52 handle certificate verification
-(certificates are carried, not checked); a messagebox for payment notices (the
+Designed and hooked, not built: a messagebox for payment notices (the
 notice file stands in); delegation and the `grants` and `media`
 stores; a link certified by an organization, and link checks into other
-applications; hooks; a reader-side spend check for a reader with no host it trusts;
+applications; hooks;
 host-side charging on the lookup route.

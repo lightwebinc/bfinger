@@ -3,6 +3,37 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org);
 until 1.0, a minor release may change the configuration.
 
+## 0.15.0 - 2026-12-20
+
+### Added
+
+- The reader checks a handle certificate (BRC-52, BRC-169 section 4.1) where
+  the domain declares a certifier (`metanet.trust`), with bcommon's
+  `resolve.CheckHandleCertificate`: a certificate the resolve answer carries
+  must pass, and one whose revocation outpoint your own node shows spent is
+  revoked. Either refuses the name as `REFUSED-KEY` before any host is asked.
+  A lookup of a name with no certificate (or `{}`, or `null`) reads as
+  before, with a one-line warning on standard error when the domain
+  declares a certifier; `-json` reports `certificate`: `none`, `absent`,
+  `signed` or `verified`, and `-l` prints it. Closes F12's reader half.
+- `pay` and `grant` refuse a handle on a domain that declares a certifier
+  unless its certificate is checked whole, revocation included (BRC-169
+  section 4.2 rule 6): a certificate whose revocation could not be checked,
+  and **no certificate at all**, which is what a stripped one looks like.
+  `-allow-uncertified` takes the domain's word for one run. **Changed for
+  users:** paying a handle at a domain that declares a certifier and issues
+  no certificates (lightweb.net today) is refused by default; pay the
+  identity key directly, or add `-allow-uncertified`.
+- `-kill-check`, a reader flag: asks your own node (`asset`, or the `asset:`
+  entries of `chain`; never `woc:` or any public index) whether the record's
+  carrier's funding output was spent by a mined transaction other than the
+  carrier, the owner's kill, and reports `REFUSED-KILLED` (exit 1, no store
+  read, no record content reported). The spender is fetched and must spend
+  the funding output, and its proof must verify against your headers. A
+  spend not mined yet is noted in the trace, with a warning on standard
+  error, and does not refuse; a node that cannot answer exits 2. Off by
+  default. Closes F13.
+
 ## 0.14.0 - 2026-12-19
 
 ### Added

@@ -16,9 +16,9 @@ host admits and joins, and money moves. The rules are in
 | **F** | the funding tree: one mined transaction whose outputs the carriers spend, one each |
 | **w**, **wc** | the witness, a secret the owner keeps, and `wc = SHA-256(w)`, which the record publishes |
 
-**SEAM** marks what is designed and not built: the BRC-52 handle certificate
-check, a messagebox for payment notices, delegation, the `grants` / `media`
-sub-stores, hooks, host-side charging, and a reader-side spend check.
+**SEAM** marks what is designed and not built: a messagebox for payment
+notices, delegation, the `grants` / `media` sub-stores, hooks, and host-side
+charging.
 Keys, txids, addresses and host names below are illustrative.
 
 ## Reading
@@ -40,7 +40,11 @@ flowchart TD
   GONE -->|"yes"| E5["error, exit 2, noting any forwarding record"]
   GONE -->|"no"| ECHO{"the answer echoes the handle and domain asked"}
   ECHO -->|"no"| E4["error, exit 2: one static file answering for everyone"]
-  ECHO -->|"yes"| KEY["identityKey; the handle certificate is kept, NOT verified (SEAM)"]
+  ECHO -->|"yes"| CERT{"the domain declares a certifier and the answer carries a certificate"}
+  CERT -->|"no"| KEY["identityKey, the domain's word (certificate none or absent)"]
+  CERT -->|"yes"| CHK{"BRC-169 4.1 checks pass, and no node of yours shows it revoked"}
+  CHK -->|"no"| E6["REFUSED-KEY, no host asked"]
+  CHK -->|"yes"| KEY
   KEY --> PICK{"a host flag or config value is set"}
   PICK -->|"yes"| HOST
   PICK -->|"no"| OVL["metanet.overlays.ls_finger from the manifest"]
@@ -654,7 +658,7 @@ derivation; losing it means the output cannot be added.
 
 ```mermaid
 flowchart TD
-  D["the domain"] -->|"which key to EXPECT; the certificate is unverified (SEAM)"| R["the reader"]
+  D["the domain"] -->|"which key to EXPECT; a certificate it serves is checked against its certifier"| R["the reader"]
   H["the overlay host"] -->|"bytes to check; replicas that disagree are refused"| R
   PL["the plane and the facade"] -->|"delivery only"| R
   CH["the chain"] -->|"ordering, and one spend per output"| R
