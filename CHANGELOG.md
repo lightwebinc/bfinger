@@ -3,6 +3,26 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org);
 until 1.0, a minor release may change the configuration.
 
+## 0.15.0 - 2026-12-20
+
+### Added
+
+- The reader checks a handle certificate (BRC-52, BRC-169 section 4.1) where
+  the domain declares a certifier (`metanet.trust`), with bcommon's
+  `resolve.CheckHandleCertificate`: a certificate the resolve answer carries
+  must pass, and one whose revocation outpoint your own node shows spent is
+  revoked. Either refuses the name as `REFUSED-KEY` before any host is asked.
+  An answer with no certificate (or `{}`) reads as before; `-json` reports
+  `certificate`: `none`, `absent`, `signed` or `verified`, and `-l` prints
+  it. `pay` refuses a certificate whose revocation it could not check
+  (BRC-169 section 4.2 rule 6). Closes F12's reader half.
+- `-kill-check`, a reader flag: asks your own node (`asset`, or the `asset:`
+  entries of `chain`; never `woc:` or any public index) whether the record's
+  carrier's funding output was spent by a mined transaction other than the
+  carrier, the owner's kill, and reports `REFUSED-KILLED` (exit 1, no store
+  read). A spend not mined yet is noted in the trace and does not refuse; a
+  node that cannot answer exits 2. Off by default. Closes F13.
+
 ## 0.14.0 - 2026-12-19
 
 ### Added

@@ -80,6 +80,16 @@ func resolveRecipient(ctx context.Context, g *global, arg string) (*ec.PublicKey
 	if err != nil {
 		return nil, "", fmt.Errorf("resolve %s: %w", acct, err)
 	}
+	// A payment moves value, so a certificate served with the answer must
+	// be checked whole, revocation included (BRC-169 section 4.2 rule 6),
+	// before the key it binds is paid.
+	state, err := g.checkCertificate(ctx, h, m)
+	if err != nil {
+		return nil, "", fmt.Errorf("resolve %s: %w", acct, err)
+	}
+	if state == certSigned {
+		return nil, "", fmt.Errorf("resolve %s: the handle certificate's revocation could not be checked, and a payment needs it: configure a node of your own (asset, or chain asset:URL), or pay the identity key directly", acct)
+	}
 	pub, err := guard.ParsePubKey(h.IdentityKey[:])
 	if err != nil {
 		return nil, "", fmt.Errorf("resolve %s: identity key: %w", acct, err)

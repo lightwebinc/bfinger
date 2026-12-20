@@ -44,6 +44,9 @@ type readerFlags struct {
 	verbose       bool
 	ansi          bool
 	ascii         bool
+	// killCheck asks the reader's own node whether the carrier's funding
+	// output was swept (REFUSED-KILLED).
+	killCheck bool
 	// open is the store keys a reader was handed, one file each, for the
 	// private stores they open.
 	open []string
@@ -79,6 +82,7 @@ func readerFlagSet(name string, defaultUnmined bool, stderr *os.File) (*flag.Fla
 	fs.BoolVar(&rf.once, "once", false, "with -watch, exit after the first change")
 	fs.BoolVar(&rf.json, "json", false, "machine output, stable schema")
 	fs.BoolVar(&rf.verbose, "v", false, "verbose: print every verification step")
+	fs.BoolVar(&rf.killCheck, "kill-check", false, "ask your own node whether the record was killed (needs asset or chain asset:URL)")
 	fs.Func("open", "a private store's store key FILE, handed to you by its publisher (repeatable)", func(v string) error {
 		rf.open = append(rf.open, v)
 		return nil
@@ -147,14 +151,18 @@ type lookupResult struct {
 	// whether the unit names this identity back.
 	Links []linkResult `json:"links,omitempty"`
 	// LinksNote says why a record with a store named links shows none.
-	LinksNote string              `json:"linksNote,omitempty"`
-	Steps     []verify.Step       `json:"steps,omitempty"`
-	Resolved  *resolve.Handle     `json:"-"`
-	res       *verify.Result      `json:"-"`
-	answers   []lookup.HostAnswer `json:"-"`
-	trace     []string            `json:"-"`
-	pin       knownkeys.Record    `json:"-"`
-	pinOK     bool                `json:"-"`
+	LinksNote string        `json:"linksNote,omitempty"`
+	Steps     []verify.Step `json:"steps,omitempty"`
+	// Certificate is the state of the handle certificate the name
+	// resolved with: none, absent, signed or verified (chaincheck.go).
+	// Empty when the address was a key.
+	Certificate string              `json:"certificate,omitempty"`
+	Resolved    *resolve.Handle     `json:"-"`
+	res         *verify.Result      `json:"-"`
+	answers     []lookup.HostAnswer `json:"-"`
+	trace       []string            `json:"-"`
+	pin         knownkeys.Record    `json:"-"`
+	pinOK       bool                `json:"-"`
 	// base is the host the record was read from, where a link to another
 	// identity is checked.
 	base string             `json:"-"`
@@ -585,6 +593,9 @@ func resolveAndVerify(ctx context.Context, g *global, acctArg string, stderr *os
 	if g.cfg.HeaderURL == "" {
 		return nil, usage("no -header-url configured; VERIFIED needs a header source and regtest has no default (set -header-url to your chain's header source)")
 	}
+	if g.killCheck && len(g.ownSpends()) == 0 {
+		return nil, usage("-kill-check asks a node of your own and none is configured (set asset, or chain asset:URL)")
+	}
 	var (
 		lr       *lookupResult
 		identity *ec.PublicKey
@@ -627,6 +638,20 @@ func resolveAndVerify(ctx context.Context, g *global, acctArg string, stderr *os
 		}
 		keyBytes = h.IdentityKey[:]
 		lr.trace = append(lr.trace, fmt.Sprintf("resolved %s to %x via https://%s/manifest.json", acct, h.IdentityKey[:6], acct.Domain))
+
+		// 1b. The handle certificate, where the domain declares a
+		// certifier: one that was served must hold, and one revoked
+		// refuses the name before any host is asked.
+		state, err := g.checkCertificate(ctx, h, m)
+		if err != nil {
+			lr.Identity = hex.EncodeToString(keyBytes)
+			lr.Finger = knownkeys.Fingerprint(keyBytes)
+			lr.Code, lr.Reason = verify.RefusedKey, err.Error()
+			lr.Steps = []verify.Step{{Name: string(verify.RefusedKey), OK: false, Detail: err.Error()}}
+			return lr, nil
+		}
+		lr.Certificate = state
+		lr.trace = append(lr.trace, "handle certificate: "+certTrace(state))
 
 		// 2. The host, from configuration or the manifest's overlays entry.
 		if base == "" {
@@ -741,6 +766,14 @@ func resolveAndVerify(ctx context.Context, g *global, acctArg string, stderr *os
 		lr.Token = res.TokenTx.TxID().String()
 	}
 	lr.Mined, lr.Height = res.Mined, res.Height
+	// 6b. The kill, when asked: the carrier's funding output, at the
+	// reader's own node. Before the stores, which a killed record anchors
+	// no more than a refused one.
+	if g.killCheck {
+		if err := applyKillCheck(ctx, g, lr, tracker); err != nil {
+			return nil, err
+		}
+	}
 	if res.Record != nil {
 		lr.Seq, lr.Kind = res.Record.Seq, kindName(res.Record.Kind)
 		lr.Window = [2]uint64{res.Record.NotBefore, res.Record.NotAfter}
@@ -995,6 +1028,7 @@ func cmdLookup(ctx context.Context, g *global, args []string, stdout, stderr *os
 	if err != nil {
 		return err
 	}
+	g.killCheck = rf.killCheck
 	if err := g.loadOpenKeys(rf.open); err != nil {
 		return err
 	}
@@ -1054,6 +1088,7 @@ func cmdVerify(ctx context.Context, g *global, args []string, stdout, stderr *os
 	if err != nil {
 		return err
 	}
+	g.killCheck = rf.killCheck
 	if err := g.loadOpenKeys(rf.open); err != nil {
 		return err
 	}
@@ -1182,6 +1217,9 @@ func printHuman(w *os.File, lr *lookupResult, long bool, o renderOpts) {
 		}
 	}
 	if long {
+		if lr.Certificate != "" {
+			fmt.Fprintf(w, "  %-10s %s\n", "cert", certTrace(lr.Certificate))
+		}
 		fmt.Fprintf(w, "  %-10s %s\n", "token", lr.Token)
 		fmt.Fprintf(w, "  %-10s %s\n", "carrier", lr.Carrier)
 		if lr.Prev != "" {

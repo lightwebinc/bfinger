@@ -252,6 +252,7 @@ side of the address. `-json` and `-v` are also global flags.
 | `-open FILE` | none, repeatable | a private store's store key, handed to you by its publisher: the store is read and proven against the record |
 | `-yes` | `false` | accept a first-contact pin without prompting. Required in a script |
 | `-accept-unmined` | `true` for a lookup, `false` for `verify` | exit 0 on `VERIFIED-UNMINED`. Turn off with `-accept-unmined=false` |
+| `-kill-check` | `false` | ask a node of your own whether the carrier's funding output was swept by a mined transaction: the owner's kill, reported as `REFUSED-KILLED`. Asks only `asset` and the `asset:` entries of `chain`, never a public index such as `woc:`; with none configured it is a usage error. A spend not mined yet is noted in the trace and does not refuse |
 | `-ansi` | `false` | let a record's color through: SGR sequences only, re-validated, each colored value ending with a reset |
 | `-ascii` | `false`, or `true` when the locale is not UTF-8 | print characters above 7 bits as `?` |
 | `-watch` | `false` | poll and print every change until interrupted |

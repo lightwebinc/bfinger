@@ -665,7 +665,10 @@ retained copy of a carrier invalid after one mined spend: a host that admitted
 the funding tree sees the double spend and drops the records, and a reader that
 asks afterwards gets no token. SPV alone cannot show a spend, so a reader that
 must decide a carrier's standing without a host would consult a UTXO index
-(BRC-169 §4.2 makes the same concession); that check is a seam, not built.
+(BRC-169 §4.2 makes the same concession). The reader's optional kill check
+(`-kill-check`, §10 step 10) is that consultation, made only of a node of the
+reader's own: the outpoint asked about says whose record is being read, so a
+public index is never asked.
 
 ## 10. Reader verification, in order
 
@@ -704,6 +707,19 @@ must decide a carrier's standing without a host would consult a UTXO index
    each member is fetched and checked the same way as a `kind = 5` record. A
    store that fails is reported in its place and does not refuse the record: a
    store is content the record commits to, not a condition of it.
+
+10. Optional, `-kill-check`: the carrier's one input spends a funding output.
+   The reader's own node is asked who spent it. A spender other than the
+   carrier whose proof verifies against the reader's headers is the owner's
+   kill, final: `REFUSED-KILLED`, and no store is read. A spender not mined
+   yet is not final and does not refuse. A node that cannot answer is not a
+   verdict.
+
+Step 1 has a check of its own where the domain declares a certifier
+(`metanet.trust`): a BRC-52 handle certificate the resolve answer carries
+must pass BRC-169 §4.1, and one whose revocation outpoint the reader's own
+node shows spent is revoked; either refuses the name as `REFUSED-KEY`. An
+answer with no certificate is read as the domain's word, as before.
 
 Signatures and derivations (steps 4 and 5) come before the pin (step 6): never
 decide who should have signed and then look for a matching signature.

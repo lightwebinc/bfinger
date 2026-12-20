@@ -288,10 +288,10 @@ own.
 | BRC-33 | Message box | private store deliveries: `grant`, `deliver` and `inbox` with `-messagebox` (`internal/messagebox/`) | Implemented for deliveries; a payment notice is still a local file (SEAM) |
 | BRC-42, BRC-43 | Child keys, protocol and key ids | every derivation | Implemented |
 | BRC-48 | PushDrop | token, carrier and funding outputs | Implemented |
-| BRC-52 | Certificates over a handle resolve answer | `resolve.VerifyHandleCertificate` | SEAM |
+| BRC-52 | Certificates over a handle resolve answer | `resolve.CheckHandleCertificate`, called by the reader and `pay` (`cmd/bfinger/chaincheck.go`) | Implemented: a served certificate is checked where the domain declares a certifier; none served is reported, not refused |
 | BRC-60 | The non-final device | the carrier's lock time and sequence | Implemented |
 | BRC-62, BRC-95, BRC-96 | BEEF, Atomic BEEF, BEEF V2 | submit guard, every POST, lookup answer decode | Implemented |
-| BRC-68 | Manifest path and domain trust anchor | `bcommon/resolve/manifest.go` | Parsed; only the BRC-52 seam consumes it |
+| BRC-68 | Manifest path and domain trust anchor | `bcommon/resolve/manifest.go` | Parsed; the certificate check reads its certifier key |
 | BRC-74 | BUMP merkle paths | `bcommon/nodeapi/`, guarded by `bcommon/guard/` | Implemented |
 | BRC-100 | Wallet interface | `bcommon/bwallet/`, bfinger's profile in `internal/publisher/bwallet/` | The embedded wallet signs only; a wire wallet also funds and broadcasts through the action flow |
 | BRC-105, BRC-121, BRC-166 | HTTP 402 for a route | the priceable lookup class only | SEAM |
@@ -314,14 +314,17 @@ precedent; nothing in the code speaks them.
 
 ## Seams
 
-Designed, not built: BRC-52 handle certificates (until
-`resolve.VerifyHandleCertificate` runs, the domain's answer is trusted because
-the domain controls it; the check is in bcommon's `resolve` package, and
-the reader does not call it yet); a messagebox for payment notices
+Designed, not built: a messagebox for payment notices
 (bbox, a sibling application; `pay` writes its notice to a local file until it
 delivers over one); delegation and the `grants` and `media` stores
 (stores themselves, and the `links` store, are built; a link is checked
 two-sided only between bfinger identities); hooks on a verified change; [host-side
-charging](#host-side-charging-a-seam); and a reader-side spend check (SPV
-cannot show an output is unspent, so a reader that trusts no host would need a
-UTXO index).
+charging](#host-side-charging-a-seam).
+
+Built since: the handle certificate check (a certificate a domain that
+declares a certifier serves must pass BRC-169 section 4.1, and one whose
+revocation outpoint your node shows spent refuses the name as `REFUSED-KEY`;
+an answer with no certificate is reported as `absent` and read as before,
+since no certificates are issued yet), and the reader's kill check
+(`-kill-check`: your own node is asked whether the carrier's funding output
+was swept by a mined transaction, `REFUSED-KILLED`; never a public index).
