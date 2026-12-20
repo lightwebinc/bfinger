@@ -3,6 +3,40 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org);
 until 1.0, a minor release may change the configuration.
 
+## 0.16.0 - 2026-12-20
+
+### Added
+
+- `tools/walletd -gate ADDR -policy FILE` serves the wallet past loopback,
+  through a gate: TLS 1.3 on a pinned P-384 key, BRC-103 mutual
+  authentication over BRC-104 inside it, and one decision per call by the
+  policy file (bcommon v0.59.0 `walletgate`). Each caller key is listed
+  with the BRC-43 permissions it holds, its spend ceilings per call and per
+  UTC day (outputs plus an estimated fee), its calls per day and its action
+  size. Every decision on a listed caller is a line in the hash-chained
+  `receipts.log` in the home, written before the wallet is asked; refusals
+  before a caller is known are counted and written every 30 seconds.
+  walletd prints the `auth+https://` URL a service takes as its wallet
+  setting. See [tools/walletd/README.md](tools/walletd/README.md).
+- `walletd -new-caller-key FILE` writes a caller key for a service host.
+- `walletd -call-timeout`, `-receipts-alarm` and `-receipts-rotate`: the
+  gate's wait on the wallet, a size warning for the receipt log, and a
+  crash-safe roll-over that carries the chain and the day's spend.
+- `walletd -take-lease` and `-host-id`: the home is locked (bcommon
+  `homelock`), so one walletd uses it at a time, on one host.
+
+### Changed
+
+- The gate bounds what it holds before a caller is known: headers, body
+  size and read time, requests in flight overall and per address (an IPv6
+  address counts as its /64), connections per address, and BRC-103
+  sessions, kept only for listed callers. walletd waits for calls in
+  flight before it closes the receipt log.
+- walletd refuses a root key (`key.hex`) that others can read, or that is
+  a symbolic link.
+- `tools/walletd` pins bcommon v0.59.0. The `-listen` wire and the `-json`
+  interface stay loopback only and do not pass the gate.
+
 ## 0.15.0 - 2026-12-20
 
 ### Added
