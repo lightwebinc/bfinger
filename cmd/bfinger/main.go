@@ -42,6 +42,8 @@ reader flags:
   -yes                accept a first-contact pin without prompting
   -accept-unmined     exit 0 on VERIFIED-UNMINED (default true for a lookup,
                       false for verify)
+  -kill-check         ask your own node whether the record was killed
+                      (REFUSED-KILLED; needs asset or chain asset:URL)
   -watch              poll and print every change until interrupted
 
 owner commands (the sending ones spend real funds and send nothing without
@@ -60,8 +62,10 @@ owner commands (the sending ones spend real funds and send nothing without
   rotate              publish a rotation to a fresh successor key
   retire              publish the terminal record (-confirm RETIRE)
   kill                sweep every funding tree, retracting every record (-confirm KILL)
-  pay <acct> <sats>   pay a resolved identity under BRC-29
+  pay <acct> <sats>   pay a resolved identity under BRC-29 (inside an
+                      envelope to its bbox office when it names one)
   receive <notice>    internalize a payment addressed to this identity
+  reclaim             settle payments sent through an office
   publish -resume     re-send the object leg for the current state
   serve-wallet        serve this home's wallet over the BRC-100 wire, loopback only
   doctor              local state, pool, header source, chain, leg, fees, journal
@@ -174,6 +178,16 @@ type global struct {
 	// openKeys are the store keys the reader was handed (-open), by store
 	// name.
 	openKeys map[string]*private.Parsed
+	// killCheck is -kill-check: ask the reader's own node whether the
+	// record's carrier was killed.
+	killCheck bool
+	// allowUncertified is pay's and grant's -allow-uncertified: send
+	// value or a store key to a handle on a certifier-declaring domain
+	// without a checked certificate.
+	allowUncertified bool
+	// spends, when set, are the reader's own spend sources in place of
+	// the configured node's. Only tests set it.
+	spends []ownSource
 }
 
 // isCommand reports whether a first word is a command rather than an address.

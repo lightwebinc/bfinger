@@ -89,6 +89,14 @@ are unknown to this version: any party that re-encodes a record preserves them
 and any party that reads one ignores them (BRC-174 §3.2's rule; a
 reconstruction that drops a field destroys a future extension invisibly).
 
+**The body key `office`.** A body may name its owner's bbox office as the text
+field `office`, a bbox office identifier (`NAME_SUFFIX`, bbox's
+`boxrec.CheckOffice`). A payer that reads it pays inside an envelope to that
+office (bbox specification section 10) instead of on chain. It is additive: it
+is one more text field of the body, so the record format, the wire and the
+hosts are unchanged; a reader that predates it prints it as any field, and a
+payer that predates it pays on chain, as before.
+
 **A key has one encoding.** `identityKey`, `successor` and the key of every
 lock in this document are 33 bytes: the prefix `02` or `03`, then an `x` below
 the field prime `p` that names a point on the curve. A compressed key whose `x`
@@ -665,7 +673,10 @@ retained copy of a carrier invalid after one mined spend: a host that admitted
 the funding tree sees the double spend and drops the records, and a reader that
 asks afterwards gets no token. SPV alone cannot show a spend, so a reader that
 must decide a carrier's standing without a host would consult a UTXO index
-(BRC-169 §4.2 makes the same concession); that check is a seam, not built.
+(BRC-169 §4.2 makes the same concession). The reader's optional kill check
+(`-kill-check`, §10 step 10) is that consultation, made only of a node of the
+reader's own: the outpoint asked about says whose record is being read, so a
+public index is never asked.
 
 ## 10. Reader verification, in order
 
@@ -704,6 +715,19 @@ must decide a carrier's standing without a host would consult a UTXO index
    each member is fetched and checked the same way as a `kind = 5` record. A
    store that fails is reported in its place and does not refuse the record: a
    store is content the record commits to, not a condition of it.
+
+10. Optional, `-kill-check`: the carrier's one input spends a funding output.
+   The reader's own node is asked who spent it. A spender other than the
+   carrier whose proof verifies against the reader's headers is the owner's
+   kill, final: `REFUSED-KILLED`, and no store is read. A spender not mined
+   yet is not final and does not refuse. A node that cannot answer is not a
+   verdict.
+
+Step 1 has a check of its own where the domain declares a certifier
+(`metanet.trust`): a BRC-52 handle certificate the resolve answer carries
+must pass BRC-169 §4.1, and one whose revocation outpoint the reader's own
+node shows spent is revoked; either refuses the name as `REFUSED-KEY`. An
+answer with no certificate is read as the domain's word, as before.
 
 Signatures and derivations (steps 4 and 5) come before the pin (step 6): never
 decide who should have signed and then look for a matching signature.
@@ -752,6 +776,22 @@ Frozen by the first private store handed out:
 - key 13 and the seal's member names and values; the segment numbering
   (members from 0, the manifest at `count`); the inner map's keys `body`,
   `originator` and `sig`; the originator derivation and digest.
+
+Frozen by the first group release handed out (a third envelope kind beside
+the release and the delivery, added without changing either):
+
+- its ten members `v`, `identity`, `hall`, `origin`, `group`, `epoch`,
+  `contentId`, `nonce`, `sealed` and `sig`, and version `1`;
+- the domain string `bfinger group release v1` and the release signature's
+  protocol and key id, which it shares;
+- that `sealed` is a bcommon `groupseal` version 1 envelope of the store key
+  to the epoch's receiving key under the context `[hall, origin, group,
+  epoch]`, with aad SHA-256 of the domain string, a zero byte, the identity,
+  the content id and the nonce.
+
+A reader that predates it reads a release as exactly seven members and a
+handoff as its own map, so it refuses a group release whole and never reads
+it as a release to someone.
 
 Frozen by the first `links` store published:
 

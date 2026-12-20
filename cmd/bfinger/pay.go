@@ -27,6 +27,7 @@ import (
 
 func init() {
 	ownerCommands["receive"] = cmdReceive
+	ownerCommands["reclaim"] = cmdReclaim
 }
 
 // Notice is what a BRC-29 payment hands the recipient, the content a
@@ -46,6 +47,17 @@ type Notice struct {
 	BeefHex string    `json:"beef"`
 	Height  uint32    `json:"height"`
 	SentAt  time.Time `json:"sentAt"`
+	// A payment sent through a bbox office (protocol "bbox") is the
+	// sender's record only: the recipient takes it from the envelope.
+	// Office and Envelope name the envelope, Expires (Unix seconds) when it
+	// closes, Taken the coin the payment spent, which a reclaim puts back,
+	// and Settled how the payment ended: "internalized", "reclaimed" or
+	// "spent by <txid>".
+	Office   string           `json:"office,omitempty"`
+	Envelope string           `json:"envelope,omitempty"`
+	Expires  uint64           `json:"expires,omitempty"`
+	Taken    []bwallet.Output `json:"taken,omitempty"`
+	Settled  string           `json:"settled,omitempty"`
 }
 
 func randomToken() string {
@@ -80,6 +92,24 @@ func resolveRecipient(ctx context.Context, g *global, arg string) (*ec.PublicKey
 	if err != nil {
 		return nil, "", fmt.Errorf("resolve %s: %w", acct, err)
 	}
+	// A payment moves value, so a certificate served with the answer must
+	// be checked whole, revocation included (BRC-169 section 4.2 rule 6),
+	// before the key it binds is paid.
+	state, err := g.checkCertificate(ctx, h, m)
+	if err != nil {
+		return nil, "", fmt.Errorf("resolve %s: %w", acct, err)
+	}
+	// A domain that declares a certifier and serves no certificate is
+	// the case a stripped certificate looks like, so value is not moved on
+	// it either, unless -allow-uncertified says to take the domain's word.
+	if !g.allowUncertified {
+		switch state {
+		case certSigned:
+			return nil, "", fmt.Errorf("resolve %s: the handle certificate's revocation could not be checked, and sending value needs it: configure a node of your own (asset, or chain asset:URL), give the identity key %x directly, or add -allow-uncertified to take the domain's word", acct, h.IdentityKey)
+		case certAbsent:
+			return nil, "", fmt.Errorf("resolve %s: %s declares a certifier and served no handle certificate, and sending value needs one: give the identity key %x directly (checked out of band), or add -allow-uncertified to take the domain's word", acct, acct.Domain, h.IdentityKey)
+		}
+	}
 	pub, err := guard.ParsePubKey(h.IdentityKey[:])
 	if err != nil {
 		return nil, "", fmt.Errorf("resolve %s: identity key: %w", acct, err)
@@ -96,20 +126,41 @@ func cmdPay(ctx context.Context, g *global, args []string, stdout, stderr *os.Fi
 	fs.SetOutput(stderr)
 	yes := fs.Bool("yes", false, "actually mint and send; without it nothing is sent")
 	dry := fs.Bool("dry-run", false, "build and print, send nothing")
+	fs.BoolVar(&g.allowUncertified, "allow-uncertified", false, "pay a handle whose domain declares a certifier without a checked certificate (the domain's word)")
+	office := fs.String("office", "", "pay inside an envelope to this bbox office (default: the office the recipient's record names)")
+	onChain := fs.Bool("broadcast", false, "pay on chain and write the notice here, even when the recipient's record names an office")
+	text := fs.String("m", "", "a message to send with a payment through an office")
+	life := fs.Duration("expires", officePayLife, "how long an envelope with a payment stays open (at least 2h)")
 	positional, err := collectPositional(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(positional) != 2 {
-		return usage("pay <acct|key> <satoshis> [-yes]")
+		return usage("pay <acct|key> <satoshis> [-office OFFICE | -broadcast] [-yes]")
 	}
 	sats, err := strconv.ParseUint(positional[1], 10, 64)
 	if err != nil || sats == 0 {
 		return usage("pay: satoshis must be a positive integer")
 	}
+	if *office != "" && *onChain {
+		return usage("pay: -office and -broadcast are two ways to pay; give one")
+	}
 	recipient, name, err := resolveRecipient(ctx, g, positional[0])
 	if err != nil {
 		return err
+	}
+	// A key names no domain: its record is read only from a configured host.
+	if *office == "" && !*onChain && (!isKeyArg(positional[0]) || g.cfg.Host != "") {
+		if *office, err = recordOffice(ctx, g, positional[0], recipient, stderr); err != nil {
+			return err
+		}
+	}
+	if *office == "" && !*onChain && isKeyArg(positional[0]) && g.cfg.Host == "" {
+		fmt.Fprintln(stderr, "note: a key with no host configured: the recipient's record is not read, so an office it names is not used; paying on chain (set host, or pass -office OFFICE)")
+	}
+	if *office != "" {
+		return payThroughOffice(ctx, g, officePay{office: *office, to: recipient, name: name, sats: sats, text: *text,
+			life: *life, yes: *yes && !*dry}, stdout, stderr)
 	}
 	tf := &transitionFlags{set: map[string]string{}, yes: *yes, dryRun: *dry, count: 16, sats: 1}
 	s, err := newSession(ctx, g, tf, stdout, stderr)
@@ -231,6 +282,9 @@ func cmdReceive(ctx context.Context, g *global, args []string, stdout, stderr *o
 	var n Notice
 	if err := json.Unmarshal(raw, &n); err != nil {
 		return fmt.Errorf("notice: %w", err)
+	}
+	if n.Protocol == "bbox" {
+		return &exitError{1, fmt.Sprintf("this is the sender's record of a payment sent in an envelope to bbox office %s: the recipient takes it from the envelope with bbox", n.Office)}
 	}
 	if n.Protocol != "brc29" {
 		return &exitError{1, "notice is not a brc29 payment"}

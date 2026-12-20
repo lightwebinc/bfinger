@@ -261,6 +261,18 @@ check passing before the token has a proof. It is normally seen only from
 publishers using `proofs = async`, and lasts until they re-publish with the
 proof (section 8), which can be well after the block.
 
+A killed identity reads as `NO-TOKEN` from a host that honors the kill. SPV
+cannot show that an output is unspent, so a reader that does not trust its
+host to have honored it adds `-kill-check`: your own node (`asset`, or the
+`asset:` entries of `chain`; never a public index, since the question names
+whose record you are reading) is asked whether the carrier's funding output
+was spent by a mined transaction other than the carrier. That is the owner's
+kill, `REFUSED-KILLED`, and the record's content is not reported. The
+spender is fetched and must spend that output, and its proof must verify
+against your headers. A spend not mined yet prints a warning on standard
+error and does not refuse, and a node that cannot answer is a transport failure (exit
+2). With no node configured, `-kill-check` is a usage error.
+
 ### The refusal vocabulary
 
 | Code | What it means | What to do |
@@ -282,6 +294,7 @@ proof (section 8), which can be well after the block.
 | `REFUSED-WITNESS` | The witness does not hash to the previous commitment. | Do not trust it. |
 | `REFUSED-MINEABLE` | The carrier could reach the chain. | Do not trust it. |
 | `REFUSED-RETIRED` | Your pin store says this address was retired. | Correct. |
+| `REFUSED-KILLED` | Only with `-kill-check`: your own node shows the carrier's funding output spent by a mined transaction, the owner's kill. The host should have stopped serving it. | Correct for a killed identity. Tell the host operator. |
 | `UNSUPPORTED` | A store only: a feature this build lacks. The record verified. | Upgrade the reader. |
 | `ERROR` | A store only: its fetch failed, the header source did not answer for it, or it exceeds the run's 16 MiB fetch budget. | Try again later. |
 
@@ -743,6 +756,37 @@ which writes each delivery for them under `~/.bfinger/deliveries/` and
 acknowledges it, then `bfinger open` on the file. A box that wants payment is
 refused, never paid.
 
+**Granting a borg group.** `bfinger grant plan borg:HALL:ORIGIN:Team
+-borg-hosts https://borg1.example.com,https://borg2.example.com` (the group by
+its name or its 32-digit id, the organization as borg prints it) reads the
+group's current key from its organization on the chain, through your own
+header source and chain view, and writes a **group release**: the store key
+sealed to that key and signed by you. Every member of the group's current
+epoch opens it with `bfinger open plan.bfg -borg-hosts ...`, which reads the
+member's own key of that epoch through borg; nobody else does. The file names
+no member and spends nothing, so hand it to the members by any means. A
+member removed later still opens releases made before the removal; grant
+again after it, and the new release is sealed to the next epoch. A key that
+cannot be confirmed on the chain stops the grant, and `-group-max-age BLOCKS`
+refuses a key older than that. The organization's own limit applies anyway,
+but an organization that never rotates on a schedule sets none: then, without
+`-group-max-age`, nothing bounds the key's age. Set `borg_hosts` to skip the
+flag. `-borg-hosts` takes one host or several (borg asks as many independent
+hosts as the organization requires). A host can withhold, which stops the
+grant with nothing sealed, but cannot roll a group back to an older epoch:
+the chain shows the state it stops at spent, and this home keeps the highest
+epoch it has seen of each group in `borg-groups.json` (a corrupt file stops
+every group grant and open until it is restored or removed). A reader older
+than group releases refuses the file as a release that does not verify.
+
+Or send it in an envelope to the reader's bbox office: add `-office OFFICE` to
+`grant` or `deliver`. The delivery travels as the envelope's text (a line
+`bfinger delivery v1`, then base64 in lines of 64, since bbox prints at most
+512 columns of a line); the reader saves that text from `bbox read` to a
+file and runs `bfinger open` on it, as on a delivery file. The envelope's
+carrier is funded from this home's coin, like a payment through an office
+(section 10).
+
 `UNSUPPORTED` on a store means the reader lacks a store feature; a reader too
 old for stores refuses the record with
 `REFUSED-DECODE ... field has the wrong shape: ref`. Both are cured by
@@ -788,7 +832,8 @@ learn the address was retired rather than absent.
 `bfinger kill -confirm KILL -yes` is **irreversible**. It settles one sweep
 per funding tree, spending every output, waits for each to be mined and
 publishes it. Every carrier those trees funded becomes a double spend, hosts
-drop the records, and readers get `NO-TOKEN`. Without `-yes` (under
+drop the records, and readers get `NO-TOKEN` (or `REFUSED-KILLED`, from a
+reader that asks its own node with `-kill-check`, section 5). Without `-yes` (under
 `funding = home`) it prints each sweep and sends nothing. Mechanics and
 recovery: [docs/owner-flow.md](owner-flow.md).
 
@@ -828,8 +873,27 @@ publish; without it, readers use your key and `-host`. What a reader checks:
   `endpoint echoed "bob" at "example.com", not the handle asked for`.
 - `identityKey` is 66 hex characters beginning `02` or `03`; `metanetHandles`
   must have major version 1; `revoked: true` or HTTP 410 is a revocation and
-  HTTP 404 means not registered; `ttl` is not acted on; a `certificate` is
-  kept and not verified (section 12).
+  HTTP 404 means not registered; `ttl` is not acted on.
+- **The handle certificate**, where the manifest declares a certifier
+  (`metanet.trust`): a `certificate` in the answer must pass BRC-169 section
+  4.1 (the certifier's signature, the certifier is the domain's key, the
+  handle and domain, the subject is the `identityKey`), and its revocation
+  outpoint is asked of your own node (`asset`, or the `asset:` entries of
+  `chain`). A certificate that fails, or one your node shows revoked, refuses
+  the name as `REFUSED-KEY` before any host is asked. No certificate (or
+  `{}`) is read as before, the domain's word, and `-json` says
+  `"certificate": "absent"`; `"none"` is a domain with no certifier,
+  `"signed"` a certificate whose revocation no node of yours answered, and
+  `"verified"` all five checks. A lookup prints a one-line warning on
+  standard error for `absent` and `signed`.
+- **Sending value or a store key.** `pay` and `grant` to a handle on a
+  domain that declares a certifier need its certificate checked whole:
+  `absent` (no certificate, which is what a stripped one looks like) and
+  `signed` are refused, naming the identity key, which you can give
+  directly once you have checked it out of band. `-allow-uncertified` takes
+  the domain's word for one run. A domain that issues no certificates yet,
+  such as one that only declares its certifier, is refused this way by
+  default.
 
 ## 10. Payments
 
@@ -864,6 +928,46 @@ files, they recover a payment a crash dropped. With `funding = wallet`, `pay`
 is funded by the wallet and `receive` hands the payment to the wallet
 (`internalized by the wallet`).
 
+**Paying through an office.** A record can name its owner's bbox office:
+`bfinger status -set office=OFFICE -yes`, where OFFICE is the identifier
+`bbox office` printed (`NAME_SUFFIX`); anything else is refused. `pay` reads
+the recipient's record first (for an identity key, only with `host` set), and
+when it names an office, the payment goes inside an encrypted envelope to that
+office instead of on chain, as the bbox specification's section 10 has it:
+
+- `pay` does **not** broadcast the payment. The recipient reads the envelope
+  with bbox, which checks the payment against their own headers and
+  internalizes it, which broadcasts it. `pay` prints the envelope, the
+  payment's txid and the times below, and keeps its own record in
+  `~/.bfinger/payments/<txid>.json` (`receive` refuses that record: it is the
+  sender's, not a notice).
+- The envelope is open 24 hours (`-expires`, at least 2h). The recipient
+  internalizes until an hour before it closes.
+- The record is written the moment the payment exists, before the envelope
+  is sealed, so a run that stops part way still leaves what `reclaim` needs.
+- An hour after it closes, `bfinger reclaim -yes` puts the payment's coin back
+  in your pool, if every chain source you configured (the chain view and each
+  node, mempool included) shows it unspent; one that names a spender keeps it
+  out. A payment whose coin something else spent can never be: `reclaim`
+  returns what is left of it and drops its change. It also records a payment
+  the recipient internalized, and without `-yes` only lists and changes
+  nothing. Keep your chain sources your own: they decide whether the coin is
+  still yours.
+- `-m TEXT` sends a message with the payment. `-office OFFICE` pays through an
+  office the record does not name; `-broadcast` pays on chain as above even
+  when it names one. A record that cannot be read stops `pay`, and says so,
+  rather than paying around the owner's choice (the message gives the
+  `-broadcast` command for the identity key, to pay on chain deliberately);
+  one that does not exist pays on chain. An identity key with no `host` set
+  is paid on chain, with a note, since its record is not read.
+- A record is read as the hosts serve it: one that still names an office its
+  owner left delays the payment (it waits unread in that office, and comes
+  back by `reclaim`), it does not lose it.
+
+The envelope's carrier comes from a small funding tree minted from your pool,
+with bbox's own publisher (its state in `~/.bfinger/bbox/`); it is published
+through your `facade`, and needs the embedded wallet and `funding = home`.
+
 ## 11. Troubleshooting
 
 | What you see | Meaning, exit | Fix |
@@ -896,9 +1000,7 @@ config makes that exit 2.
 
 ### Seams
 
-Designed and hooked, not built: BRC-52 handle certificate verification
-(certificates are carried, not checked); a messagebox for payment notices (the
-notice file stands in); delegation and the `grants` and `media`
+Designed and hooked, not built: delegation and the `grants` and `media`
 stores; a link certified by an organization, and link checks into other
-applications; hooks; a reader-side spend check for a reader with no host it trusts;
+applications; hooks;
 host-side charging on the lookup route.

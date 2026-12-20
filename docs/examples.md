@@ -1161,7 +1161,7 @@ sends nothing without `-yes`. Global flags and every configuration key are in
 
 | Command | Flags (example) | Spends |
 | --- | --- | --- |
-| `bfinger <acct\|key>` | `-l` (2), `-json` (3), `-field` (4), `-v` (6), `-yes` (1), `-accept-unmined` (8), `-watch -interval -once` (9), `-ansi -ascii` (10) | no; writes the pin store |
+| `bfinger <acct\|key>` | `-l` (2), `-json` (3), `-field` (4), `-v` (6), `-yes` (1), `-accept-unmined` (8), `-watch -interval -once` (9), `-ansi -ascii` (10), `-kill-check` | no; writes the pin store |
 | `bfinger verify <acct>` | the same, except `-watch` | no |
 | `bfinger keys list \| forget <acct>` | `forget -all` (13) | no |
 | `bfinger keys trust <acct>` | `-key` required, `-fingerprint`, `-force` (12) | no |
@@ -1182,12 +1182,8 @@ sends nothing without `-yes`. Global flags and every configuration key are in
 
 ## Not built
 
-- **BRC-52 handle certificate verification**: `resolve.VerifyHandleCertificate`
-  exists and nothing calls it.
 - **A messagebox for payment notices** (BRC-33).
 - **Delegation**, **hooks**, and **host-side charging**.
-- **A reader-side spend check**: SPV shows an output existed, never that it is
-  still unspent.
 - **Watching the fund address.** Coin enters the wallet through `fund
   -txid` (a mined payment), `receive`, change, and on a regtest chain you
   run, coinbase from `fund`; a payment

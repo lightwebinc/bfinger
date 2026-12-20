@@ -33,3 +33,10 @@ const (
 	RefusedRetired   = bcverify.RefusedRetired
 	Error            = bcverify.Error
 )
+
+// RefusedKilled is bfinger's own: a record whose carrier's funding output
+// a mined transaction other than the carrier spent, so the owner's kill
+// sweep made every copy of it invalid (committed-record.md section 3). Only
+// the reader's optional kill check, which asks the reader's own node,
+// produces it; a host that honors the kill serves no token instead.
+const RefusedKilled Code = "REFUSED-KILLED"

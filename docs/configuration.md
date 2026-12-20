@@ -85,6 +85,7 @@ settlement leg and fee policy.
 | `private_hosts` | `-private-hosts` | `false` | name resolution: `true` lets a name's domain be at an address that is not public (loopback, a private network, link-local), for a lab or a domain served inside a private network. It is off by default because a name comes from someone else, and with it on a name can point the reader at any host this machine can reach. An address in place of a domain (`alice@10.0.0.1`) is not a name and is refused either way; use `-host` with an identity key |
 | `timeout` | `-timeout` | `15s` | every request, as a Go duration |
 | `facade` | none | none | every sending command and `publish -resume`: the overlay host base URL the objects are posted to (`<facade>/submit`), or several separated by commas, each sent every object (an object counts once one took it; each that missed it is named on stderr). `publish -facade` overrides it for one run |
+| `borg_hosts` | none | none | `grant` to a borg group and `open` of a group release: the borg hosts the group's organization is read from, comma separated, two or more for a read a single host cannot steer. `-borg-hosts` overrides it |
 | `messagebox` | none | none | `grant`, `deliver` and `inbox`: the BRC-33 message box server private store deliveries are sent through and taken from |
 | `settle` | none | `arcade:main` on `main`, `arcade:test` on `test`; none on `regtest` | every sending command, see [Settlement legs](#settlement-legs) |
 | `arcade_key` | none | none | bearer token for an `arcade:` or `arc:` leg, sent nowhere else |
@@ -252,6 +253,7 @@ side of the address. `-json` and `-v` are also global flags.
 | `-open FILE` | none, repeatable | a private store's store key, handed to you by its publisher: the store is read and proven against the record |
 | `-yes` | `false` | accept a first-contact pin without prompting. Required in a script |
 | `-accept-unmined` | `true` for a lookup, `false` for `verify` | exit 0 on `VERIFIED-UNMINED`. Turn off with `-accept-unmined=false` |
+| `-kill-check` | `false` | ask a node of your own whether the carrier's funding output was swept by a mined transaction: the owner's kill, reported as `REFUSED-KILLED`. Asks only `asset` and the `asset:` entries of `chain`, never a public index such as `woc:`; with none configured it is a usage error. The spender is fetched and must spend that output, and its proof must verify against your headers. A spend not mined yet is a warning on stderr and does not refuse |
 | `-ansi` | `false` | let a record's color through: SGR sequences only, re-validated, each colored value ending with a reset |
 | `-ascii` | `false`, or `true` when the locale is not UTF-8 | print characters above 7 bits as `?` |
 | `-watch` | `false` | poll and print every change until interrupted |
@@ -286,7 +288,14 @@ without `-yes` or with `-dry-run` (exit 2).
 | `fund` | `-blocks N` | `101` | coinbase: only on a regtest chain you run (development and tests). Blocks to mine to the fund address; coinbase matures after 100 more |
 | `fund` | `-batch N` | `30` | coinbase: only on a regtest chain you run (development and tests). Blocks per `generatetoaddress` call |
 | `fund` | `-rescan` | `false` | coinbase: only on a regtest chain you run (development and tests). Re-read the last `-blocks` blocks for coinbase this wallet holds, instead of mining |
-| `create`, `status`, `rotate` | `-set k=v`, `-set k=@file` | none, repeatable | set a body field, from a file with `@` |
+| `pay`, `grant` | `-allow-uncertified` | `false` | send to a handle whose domain declares a certifier without a fully checked certificate (none served, or revocation not checked): the domain's word, for this run |
+| `pay` | `-office OFFICE` | the office the recipient's record names | pay inside an envelope to this bbox office; the payment is not broadcast by the payer |
+| `pay` | `-broadcast` | `false` | pay on chain and write the notice, even when the recipient's record names an office; skips reading the record |
+| `pay` | `-expires D` | `24h` | how long an envelope with a payment stays open, at least `2h` |
+| `pay` | `-m TEXT` | none | a message sent with a payment through an office |
+| `reclaim` | `-yes` | `false` | put back the coin of a payment through an office an hour after its envelope closed, when every chain source configured shows it unspent; without it, only list |
+| `grant`, `deliver` | `-office OFFICE` | none | also send the delivery in an envelope to the reader's bbox office |
+| `create`, `status`, `rotate` | `-set k=v`, `-set k=@file` | none, repeatable | set a body field, from a file with `@`; the key `office` must be a bbox office identifier |
 | `create`, `status`, `rotate` | `-unset k` | none, repeatable | remove a body field |
 | `create`, `status`, `rotate` | `-store name=text`, `-store name=@file` | none, repeatable | publish the value as a sub-record in its own carrier and commit to it from the record |
 | `create`, `status`, `rotate` | `-private name=text`, `-private name=@file` | none, repeatable | publish the value as a private store: salted root, no head, sealed content; its store key goes to `private/<name>.json` |

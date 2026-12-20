@@ -56,31 +56,46 @@ const (
 	deliveryDir = "deliveries"
 )
 
-const grantHelp = `usage: bfinger grant <store> <reader acct|identity key> [-release-only] [-out FILE] [-messagebox URL] [-reader-data TEXT] [-yes]
+const grantHelp = `usage: bfinger grant <store> <reader acct|identity key> [-release-only] [-out FILE] [-messagebox URL] [-office OFFICE] [-reader-data TEXT] [-yes]
+       bfinger grant <store> borg:HALL:ORIGIN:GROUP [-borg-hosts URL,URL] [-group-max-age BLOCKS] [-out FILE]
 
 Grant one reader a private store this home published: its store key,
 encrypted to the reader and signed by this identity (the release), wrapped
 for one delivery by this home (the delivery) and anchored on chain by a
 transaction this home pays for. Hand the delivery file to the reader, or
-send it to their message box; they open it with bfinger open. With
+send it to their message box or, with -office, in an envelope to their bbox
+office; they open it with bfinger open. With
 -release-only the release is written alone, for a host to deliver with
 bfinger deliver, and nothing is spent. The anchor spends real funds: without
--yes nothing is sent.`
+-yes nothing is sent.
 
-const deliverHelp = `usage: bfinger deliver <release FILE> [-out FILE] [-messagebox URL] [-reader-data TEXT] [-yes]
+To a borg group (borg:HALL:ORIGIN:GROUP, the group by its id or name): the
+store key is sealed to the group's current receiving key, read from its
+organization on the chain (-borg-hosts, or the borg_hosts key), as a group
+release that every member of that epoch opens with bfinger open, and nobody
+else. It names no member and needs no delivery: hand the file to the
+members by any means. Nothing is spent.`
+
+const deliverHelp = `usage: bfinger deliver <release FILE> [-out FILE] [-messagebox URL] [-office OFFICE] [-reader-data TEXT] [-yes]
 
 Wrap a release for the one reader it names: a delivery signed by this home's
 identity, with a nonce and the time, encrypted to the reader, and anchored on
 chain by a transaction this home pays for. This is the host's half of a
 private store's delivery; the release inside stays sealed to the reader. The
-anchor spends real funds: without -yes nothing is sent.`
+anchor spends real funds: without -yes nothing is sent. -office also sends the
+delivery in an envelope to the reader's bbox office, as text that bfinger open
+reads as it reads the file.`
 
-const openHelp = `usage: bfinger open <delivery FILE> [address] [reader flags]
+const openHelp = `usage: bfinger open <delivery or group release FILE> [address] [-borg-hosts URL,URL] [reader flags]
 
-Open a delivery addressed to this home's identity: check the deliverer's and
+Open a delivery addressed to this home's identity (the file deliver wrote, or
+the text of a bbox envelope that carries one): check the deliverer's and
 the publisher's signatures, decrypt the store key, then read the publisher's
 record (by address, or by identity key with -host) and the private store it
-commits to, proving the store is that record's before printing it.`
+commits to, proving the store is that record's before printing it. A group
+release opens for a member of the borg group it names: the member's key of
+that epoch is read from the group's organization (-borg-hosts, or the
+borg_hosts key), and it opens the store key.`
 
 func writePrivateFile(path string, b []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -109,6 +124,21 @@ func headContentID(st owner.Store) ([32]byte, error) {
 	return c.Record.Seal.ContentID, nil
 }
 
+// checkOfficeFlag refuses an -office a delivery cannot be sent to, before
+// the anchor spends anything.
+func checkOfficeFlag(g *global, cmd, office string) error {
+	if office == "" {
+		return nil
+	}
+	if err := checkOffice(office); err != nil {
+		return usage(fmt.Sprintf("%s: office %q: %v", cmd, abbrev(office), err))
+	}
+	if g.cfg.Wallet == "wire" {
+		return usage(cmd + " -office needs the embedded wallet: bbox's publisher signs and funds from this home")
+	}
+	return nil
+}
+
 func cmdGrant(ctx context.Context, g *global, args []string, stdout, stderr *os.File) error {
 	if helped(args, stdout, grantHelp) {
 		return nil
@@ -118,14 +148,27 @@ func cmdGrant(ctx context.Context, g *global, args []string, stdout, stderr *os.
 	releaseOnly := fs.Bool("release-only", false, "write the release alone, for a host to deliver")
 	out := fs.String("out", "", "file to write (default under the home)")
 	box := fs.String("messagebox", g.cfg.MessageBox, "also send the delivery to the reader's box on this BRC-33 message box server")
+	office := fs.String("office", "", "also send the delivery in an envelope to the reader's bbox office")
 	yes := fs.Bool("yes", false, "mine the delivery's anchor and write the delivery; without it nothing is sent")
 	readerData := fs.String("reader-data", "", "what to commit to about the reader in the anchor, kept here with its salt, never on chain")
+	borgHosts := fs.String("borg-hosts", "", "a borg group reader: the hosts its organization is read from, comma separated (default the borg_hosts key)")
+	maxAge := fs.Uint("group-max-age", 0, "a borg group reader: refuse a group key whose epoch began more than this many blocks ago (0: the organization's own limit)")
+	fs.BoolVar(&g.allowUncertified, "allow-uncertified", false, "grant a handle whose domain declares a certifier without a checked certificate (the domain's word)")
 	pos, err := collectPositional(fs, args)
 	if err != nil {
 		return err
 	}
 	if len(pos) != 2 {
-		return usage("grant <store> <reader acct|identity key> [-release-only] [-out FILE]")
+		return usage("grant <store> <reader acct|identity key|borg:HALL:ORIGIN:GROUP> [-release-only] [-out FILE] [-office OFFICE]")
+	}
+	if isBorg(pos[1]) && *office != "" {
+		return usage("grant: a group release is not delivered, so there is nothing to send to an office")
+	}
+	if *releaseOnly && *office != "" {
+		return usage("grant: -release-only writes no delivery, so there is nothing to send to an office")
+	}
+	if err := checkOfficeFlag(g, "grant", *office); err != nil {
+		return err
 	}
 	st, err := owner.Load(g.cfg.Home)
 	if err != nil {
@@ -150,15 +193,18 @@ func cmdGrant(ctx context.Context, g *global, args []string, stdout, stderr *os.
 	if keyHex(sg) != st.IdentityKeyHex {
 		return &exitError{1, fmt.Sprintf("this home published as %s, and its key here is %s", abbrev(st.IdentityKeyHex), abbrev(keyHex(sg)))}
 	}
-	reader, label, err := resolveRecipient(ctx, g, pos[1])
-	if err != nil {
-		return err
-	}
 	k, err := storeKeyOf(*store, st.IdentityKeyHex)
 	if err != nil {
 		return err
 	}
 	cid, err := headContentID(*store)
+	if err != nil {
+		return err
+	}
+	if isBorg(pos[1]) {
+		return grantGroup(ctx, g, sg, pos[1], *store, k, cid, *borgHosts, *maxAge, *out, stdout)
+	}
+	reader, label, err := resolveRecipient(ctx, g, pos[1])
 	if err != nil {
 		return err
 	}
@@ -179,7 +225,7 @@ func cmdGrant(ctx context.Context, g *global, args []string, stdout, stderr *os.
 		return nil
 	}
 	name := fmt.Sprintf("%s-%s", store.Name, who)
-	return deliverAnchored(ctx, g, rel, anchorOpts{out: *out, name: name, box: *box, yes: *yes, readerData: *readerData, label: label}, stdout, stderr)
+	return deliverAnchored(ctx, g, rel, anchorOpts{out: *out, name: name, box: *box, office: *office, yes: *yes, readerData: *readerData, label: label}, stdout, stderr)
 }
 
 func cmdDeliver(ctx context.Context, g *global, args []string, stdout, stderr *os.File) error {
@@ -190,6 +236,7 @@ func cmdDeliver(ctx context.Context, g *global, args []string, stdout, stderr *o
 	fs.SetOutput(stderr)
 	out := fs.String("out", "", "file to write (default under the home)")
 	box := fs.String("messagebox", g.cfg.MessageBox, "also send the delivery to the reader's box on this BRC-33 message box server")
+	office := fs.String("office", "", "also send the delivery in an envelope to the reader's bbox office")
 	yes := fs.Bool("yes", false, "mine the delivery's anchor and write the delivery; without it nothing is sent")
 	readerData := fs.String("reader-data", "", "what to commit to about the reader in the anchor, kept here with its salt, never on chain")
 	pos, err := collectPositional(fs, args)
@@ -197,7 +244,10 @@ func cmdDeliver(ctx context.Context, g *global, args []string, stdout, stderr *o
 		return err
 	}
 	if len(pos) != 1 {
-		return usage("deliver <release FILE> [-out FILE] [-messagebox URL]")
+		return usage("deliver <release FILE> [-out FILE] [-messagebox URL] [-office OFFICE]")
+	}
+	if err := checkOfficeFlag(g, "deliver", *office); err != nil {
+		return err
 	}
 	rel, err := os.ReadFile(pos[0])
 	if err != nil {
@@ -208,7 +258,7 @@ func cmdDeliver(ctx context.Context, g *global, args []string, stdout, stderr *o
 		return &exitError{1, err.Error()}
 	}
 	name := fmt.Sprintf("%x", info.Reader.Compressed()[:8])
-	return deliverAnchored(ctx, g, rel, anchorOpts{out: *out, name: name, box: *box, yes: *yes, readerData: *readerData,
+	return deliverAnchored(ctx, g, rel, anchorOpts{out: *out, name: name, box: *box, office: *office, yes: *yes, readerData: *readerData,
 		label: abbrev(hex.EncodeToString(info.Reader.Compressed()))}, stdout, stderr)
 }
 
@@ -280,6 +330,7 @@ func cmdOpen(ctx context.Context, g *global, args []string, stdout, stderr *os.F
 		return nil
 	}
 	fs, rf := readerFlagSet("open", true, stderr)
+	borgHosts := fs.String("borg-hosts", "", "a group release: the hosts its organization is read from, comma separated (default the borg_hosts key)")
 	pos, err := collectPositional(fs, args)
 	if err != nil {
 		return err
@@ -291,9 +342,19 @@ func cmdOpen(ctx context.Context, g *global, args []string, stdout, stderr *os.F
 	if err != nil {
 		return usage(err.Error())
 	}
+	if raw, err = unwrapDelivery(raw); err != nil {
+		return &exitError{1, err.Error()}
+	}
 	sg, _, err := g.signer(ctx)
 	if err != nil {
 		return err
+	}
+	if private.IsGroupRelease(raw) {
+		k, err := openGroup(ctx, g, sg, raw, *borgHosts, stderr)
+		if err != nil {
+			return err
+		}
+		return finishOpen(ctx, g, rf, k, pos, stdout, stderr)
 	}
 	h, err := private.DecodeHandoff(raw)
 	if err != nil {
@@ -312,6 +373,12 @@ func cmdOpen(ctx context.Context, g *global, args []string, stdout, stderr *os.F
 	}
 	fmt.Fprintf(stderr, "delivered by %s at %s; granted by %s\n", abbrev(hex.EncodeToString(dv.Deliverer.Compressed())),
 		dv.Time.Format(time.RFC3339), abbrev(hex.EncodeToString(info.Identity.Compressed())))
+	return finishOpen(ctx, g, rf, k, pos, stdout, stderr)
+}
+
+// finishOpen reads the publisher's record with the store key a delivery
+// or a group release opened, and proves the store against it.
+func finishOpen(ctx context.Context, g *global, rf *readerFlags, k *private.Parsed, pos []string, stdout, stderr *os.File) error {
 	g.openKeys = map[string]*private.Parsed{k.Store: k}
 	acct := k.IdentityKey
 	if len(pos) == 2 {

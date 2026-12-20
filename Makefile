@@ -27,7 +27,12 @@ vet:
 # checks, each against the build this module resolves:
 #  - go.mod and go.sum are tidy, because every check below reads their
 #    direct and indirect markers, and no module is replaced;
-#  - the direct set is exactly those two;
+#  - the direct set is exactly those two, and each module DEPS_ISOLATED
+#    names, which only the files it names may import: borg, for a private
+#    store granted to a borg group (cmd/bfinger/group.go), and bbox, for a
+#    payment or a delivery in an envelope to a bbox office
+#    (cmd/bfinger/office.go), both owner rulings of 2026-12-20, so the
+#    reader's own packages stay on go-sdk and bcommon;
 #  - bcommon's own direct requirements are exactly go-sdk. They are its edges
 #    in `go mod graph` at the version selected, less what its go.mod marks
 #    indirect; a go.mod that cannot be read leaves every edge in, and fails;
@@ -40,7 +45,10 @@ vet:
 #  - go-sdk resolves to exactly v1.7.11, with no replacement. Minimal version
 #    selection takes the higher of two pins, so a library asking for a later
 #    go-sdk would change what bfinger ships without a line changing here.
-DEPS_DIRECT := github.com/bsv-blockchain/go-sdk github.com/lightwebinc/bcommon
+DEPS_DIRECT := github.com/bsv-blockchain/go-sdk github.com/lightwebinc/bcommon github.com/lightwebinc/bbox github.com/lightwebinc/borg
+# DEPS_ISOLATED is each module beyond the two that only the files named may
+# import, as module=file,file.
+DEPS_ISOLATED := github.com/lightwebinc/bbox=cmd/bfinger/office.go,cmd/bfinger/office_test.go github.com/lightwebinc/borg=cmd/bfinger/group.go,cmd/bfinger/group_test.go
 DEPS_LIB := github.com/lightwebinc/bcommon
 DEPS_LIB_DIRECT := github.com/bsv-blockchain/go-sdk
 DEPS_SDK := github.com/bsv-blockchain/go-sdk v1.7.11
@@ -90,6 +98,16 @@ deps-check:
 		echo "found:"; echo "$$got" | sed 's/^/  /'; \
 		exit 1; \
 	fi; \
+	for iso in $(DEPS_ISOLATED); do \
+		mod=$$(printf '%s' "$$iso" | cut -d= -f1); \
+		files=$$(printf '%s' "$$iso" | cut -d= -f2 | tr ',' '\n' | sort); \
+		users=$$(grep -rl --include='*.go' "\"$$mod/" . | sed 's|^\./||' | sort); \
+		if [ "$$users" != "$$files" ]; then \
+			echo "deps-check: $$mod may be imported only by:"; echo "$$files" | sed 's/^/  /'; \
+			echo "found:"; echo "$$users" | sed 's/^/  /'; \
+			exit 1; \
+		fi; \
+	done; \
 	sdk=$$(GOWORK=off go list -m $(firstword $(DEPS_SDK))); \
 	if [ "$$sdk" != "$(DEPS_SDK)" ]; then \
 		echo "deps-check: go-sdk must resolve to exactly $(lastword $(DEPS_SDK)), found: $$sdk"; \
