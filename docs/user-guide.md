@@ -756,6 +756,13 @@ which writes each delivery for them under `~/.bfinger/deliveries/` and
 acknowledges it, then `bfinger open` on the file. A box that wants payment is
 refused, never paid.
 
+Or send it in an envelope to the reader's bbox office: add `-office OFFICE` to
+`grant` or `deliver`. The delivery travels as the envelope's text (a line
+`bfinger delivery v1`, then base64); the reader saves that text from bbox to a
+file and runs `bfinger open` on it, as on a delivery file. The envelope's
+carrier is funded from this home's coin, like a payment through an office
+(section 10).
+
 `UNSUPPORTED` on a store means the reader lacks a store feature; a reader too
 old for stores refuses the record with
 `REFUSED-DECODE ... field has the wrong shape: ref`. Both are cured by
@@ -897,6 +904,36 @@ files, they recover a payment a crash dropped. With `funding = wallet`, `pay`
 is funded by the wallet and `receive` hands the payment to the wallet
 (`internalized by the wallet`).
 
+**Paying through an office.** A record can name its owner's bbox office:
+`bfinger status -set office=OFFICE -yes`, where OFFICE is the identifier
+`bbox office` printed (`NAME_SUFFIX`); anything else is refused. `pay` reads
+the recipient's record first (for an identity key, only with `host` set), and
+when it names an office, the payment goes inside an encrypted envelope to that
+office instead of on chain, as the bbox specification's section 10 has it:
+
+- `pay` does **not** broadcast the payment. The recipient reads the envelope
+  with bbox, which checks the payment against their own headers and
+  internalizes it, which broadcasts it. `pay` prints the envelope, the
+  payment's txid and the times below, and keeps its own record in
+  `~/.bfinger/payments/<txid>.json` (`receive` refuses that record: it is the
+  sender's, not a notice).
+- The envelope is open 24 hours (`-expires`, at least 2h). The recipient
+  internalizes until an hour before it closes.
+- An hour after it closes, `bfinger reclaim -yes` puts the payment's coin back
+  in your pool, if your chain view (mempool included) shows it unspent.
+  `reclaim` also records a payment the recipient internalized, and without
+  `-yes` only lists. Keep your chain view your own: it decides whether the
+  coin is still yours.
+- `-m TEXT` sends a message with the payment. `-office OFFICE` pays through an
+  office the record does not name; `-broadcast` pays on chain as above even
+  when it names one. A record that cannot be read stops `pay`, and says so,
+  rather than paying around the owner's choice; one that does not exist pays
+  on chain.
+
+The envelope's carrier comes from a small funding tree minted from your pool,
+with bbox's own publisher (its state in `~/.bfinger/bbox/`); it is published
+through your `facade`, and needs the embedded wallet and `funding = home`.
+
 ## 11. Troubleshooting
 
 | What you see | Meaning, exit | Fix |
@@ -929,8 +966,7 @@ config makes that exit 2.
 
 ### Seams
 
-Designed and hooked, not built: a messagebox for payment notices (the
-notice file stands in); delegation and the `grants` and `media`
+Designed and hooked, not built: delegation and the `grants` and `media`
 stores; a link certified by an organization, and link checks into other
 applications; hooks;
 host-side charging on the lookup route.

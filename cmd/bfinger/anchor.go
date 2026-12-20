@@ -36,8 +36,8 @@ type anchorLedger struct {
 }
 
 type anchorOpts struct {
-	out, name, box, readerData, label string
-	yes                               bool
+	out, name, box, office, readerData, label string
+	yes                                       bool
 }
 
 // deliverAnchored wraps release for its reader, mines the delivery's
@@ -131,6 +131,17 @@ func deliverAnchored(ctx context.Context, g *global, release []byte, o anchorOpt
 			return err
 		}
 		fmt.Fprintf(stdout, "sent to %s's box at %s; the reader takes it with bfinger inbox\n", o.label, o.box)
+	}
+	if o.office != "" {
+		res, err := sendLetter(ctx, g, s.primary, s.pool, letter{Office: o.office, To: info.Reader, Text: deliveryLetter(handoff)}, stderr)
+		if res == nil {
+			return fmt.Errorf("the delivery is written to %s, and sending it to office %s failed: %w", path, o.office, err)
+		}
+		if err != nil {
+			fmt.Fprintf(stdout, "envelope %s to office %s is persisted and not yet published (%v); the next envelope this home sends publishes it\n", res.Sent.Txid, o.office, err)
+			return nil
+		}
+		fmt.Fprintf(stdout, "sent to %s in envelope %s to office %s; the reader saves the message text and opens it with bfinger open\n", o.label, res.Sent.Txid, o.office)
 	}
 	return nil
 }

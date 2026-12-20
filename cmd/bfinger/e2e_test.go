@@ -49,6 +49,9 @@ type fakeHost struct {
 	// set, rewrites an answer's outputs before they are sent (carrier is
 	// empty for a record question), and Pad adds that many bytes of
 	// wrapping to an answer about the identity it names.
+	// Other holds every submission that is no finger object: a bbox
+	// envelope's carrier, say.
+	Other  [][]byte
 	Asked  map[string]int
 	Tamper func(h *fakeHost, identity, carrier string, outs []map[string]any) []map[string]any
 	Pad    map[string]int
@@ -149,6 +152,15 @@ func (h *fakeHost) submit(w http.ResponseWriter, r *http.Request) {
 				h.killed[who] = true
 				admit = true
 			}
+		}
+	}
+	if !admit {
+		h.Other = append(h.Other, b)
+		// A bbox office's topic manager admits the envelope's carrier.
+		if tp := r.Header.Get("x-topics"); strings.HasPrefix(tp, "tm_bbox_") {
+			ans, _ := json.Marshal(map[string]any{"STEAK": map[string]any{tp: map[string]any{"outputsToAdmit": []uint32{0}, "coinsToRetain": []uint32{}}}})
+			_, _ = w.Write(ans)
+			return
 		}
 	}
 	_, _ = w.Write(steak(admit))

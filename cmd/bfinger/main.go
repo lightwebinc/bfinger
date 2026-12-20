@@ -62,8 +62,10 @@ owner commands (the sending ones spend real funds and send nothing without
   rotate              publish a rotation to a fresh successor key
   retire              publish the terminal record (-confirm RETIRE)
   kill                sweep every funding tree, retracting every record (-confirm KILL)
-  pay <acct> <sats>   pay a resolved identity under BRC-29
+  pay <acct> <sats>   pay a resolved identity under BRC-29 (inside an
+                      envelope to its bbox office when it names one)
   receive <notice>    internalize a payment addressed to this identity
+  reclaim             settle payments sent through an office
   publish -resume     re-send the object leg for the current state
   serve-wallet        serve this home's wallet over the BRC-100 wire, loopback only
   doctor              local state, pool, header source, chain, leg, fees, journal
