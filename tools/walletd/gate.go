@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/tls"
 	"errors"
 	"fmt"
@@ -9,6 +10,8 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/bsv-blockchain/go-bsv-middleware/pkg/middleware"
@@ -23,10 +26,12 @@ import (
 // wirewallet): TLS 1.3 on a pinned P-384 key, BRC-103 mutual
 // authentication over BRC-104 inside it (go-bsv-middleware's auth
 // middleware, signing as the wallet's identity key), then one decision per
-// call by the policy file, its ceilings and a receipt log. An
+// call by the policy file, its limits and a receipt log. An
 // unauthenticated request, a replayed one and a caller the policy does not
-// name are each refused; the last two never reach the wallet, and every
-// decision is a line in the receipt log before the wallet is asked.
+// name are each refused and never reach the wallet; every decision on a
+// listed caller is a line in the receipt log before the wallet is asked,
+// and refusals before a caller is known are counted and written as one
+// line every 30 seconds.
 
 // Files in the home.
 const (
@@ -35,21 +40,56 @@ const (
 	receiptsFile = "receipts.log"
 )
 
+// Bounds on what the gate holds for callers it does not know yet.
+const (
+	// bodyHeadroom is what a request body may carry beyond a call's
+	// arguments, for the BRC-104 handshake.
+	bodyHeadroom = 64 << 10
+	// maxHeaderBytes bounds a request's headers, BRC-104's included.
+	maxHeaderBytes = 16 << 10
+	// maxInFlight is the requests the gate works on at once; past it a
+	// request is answered 503.
+	maxInFlight = 64
+	// maxConnsPerIP is the connections one address may hold open.
+	maxConnsPerIP = 16
+	// maxSessions and sessionIdle bound the BRC-103 sessions held.
+	maxSessions = 4096
+	sessionIdle = 15 * time.Minute
+	// tick is how often refusal counts are written, idle sessions dropped
+	// and the receipt log's size checked.
+	tick = 30 * time.Second
+)
+
+// gateSettings are the gate's flags.
+type gateSettings struct {
+	policy        string
+	callTimeout   time.Duration
+	receiptsAlarm int64
+	receiptsRoll  int64
+}
+
 // gate is a served gate and what a client needs to reach it.
 type gate struct {
-	handler http.Handler
-	srv     *http.Server
-	pin     string
-	log     *walletgate.Log
+	handler  http.Handler
+	srv      *http.Server
+	pin      string
+	log      *walletgate.Log
+	sessions *walletgate.Sessions
+	inFlight sync.WaitGroup
+	set      gateSettings
+	logger   *slog.Logger
 }
 
 // newGate builds the gate in front of w: the TLS key (made on first use),
 // the policy, the receipt log. It listens on nothing yet.
-func newGate(w wallet.Interface, dir, policyPath string, logger *slog.Logger) (*gate, error) {
-	if policyPath == "" {
+func newGate(w wallet.Interface, self *ec.PublicKey, dir string, set gateSettings, logger *slog.Logger) (*gate, error) {
+	if set.policy == "" {
 		return nil, errors.New("-gate needs -policy: a gate with no policy would refuse every call")
 	}
-	policy, err := walletgate.LoadPolicy(policyPath)
+	if set.callTimeout <= 0 {
+		set.callTimeout = walletgate.DefaultCallTimeout
+	}
+	policy, err := walletgate.LoadPolicy(set.policy)
 	if err != nil {
 		return nil, err
 	}
@@ -66,10 +106,12 @@ func newGate(w wallet.Interface, dir, policyPath string, logger *slog.Logger) (*
 		return nil, fmt.Errorf("receipts: %w", err)
 	}
 	g := &walletgate.Gate{
-		Wallet:   w,
-		Decider:  policy,
-		Ceilings: policy,
-		Log:      rlog,
+		Wallet:      w,
+		Self:        self,
+		Callers:     policy,
+		Decider:     policy,
+		Log:         rlog,
+		CallTimeout: set.callTimeout,
 		Identity: func(r *http.Request) (*ec.PublicKey, error) {
 			return middleware.ShouldGetAuthenticatedIdentity(r.Context())
 		},
@@ -81,24 +123,94 @@ func newGate(w wallet.Interface, dir, policyPath string, logger *slog.Logger) (*
 			logger.Info("gate: refused", "call", rc.Call, "caller", rc.Caller, "name", policy.Name(callerKey(rc.Caller)), "reason", rc.Reason, "receipt", rc.Seq)
 		},
 	}
+	sessions := walletgate.NewSessions(maxSessions, sessionIdle)
 	// The middleware lets a request without BRC-104 headers through with no
-	// identity, so that the gate refuses it with a receipt; a request whose
-	// headers do not verify, or whose nonce was used, it refuses itself.
+	// identity, so that the gate counts it; a request whose headers do not
+	// verify, or whose nonce was used, it refuses itself.
 	auth := middleware.NewAuth(w,
 		middleware.WithAuthAllowUnauthenticated(),
 		middleware.WithAuthLogger(logger),
+		middleware.WithAuthSessionManager(sessions),
 	)
-	// One middleware, so one session manager and one record of used nonces.
+	gt := &gate{pin: pin, log: rlog, sessions: sessions, set: set, logger: logger}
 	// The middleware reads a whole body to check its signature, before the
-	// gate's own bounds: the body is bounded here first, at the largest call
-	// the gate takes and room for the headers BRC-104 carries in it.
-	h := http.MaxBytesHandler(auth.HTTPHandler(g), walletgate.MaxActionParams+1<<20)
-	return &gate{
-		handler: h,
-		srv:     &http.Server{Handler: h, TLSConfig: tc, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: readTimeout},
-		pin:     pin,
-		log:     rlog,
-	}, nil
+	// gate's own bounds: the body is bounded here first, by the call the
+	// path names, and the requests worked on at once are bounded too.
+	gt.handler = gt.bounded(auth.HTTPHandler(g))
+	gt.srv = &http.Server{
+		Handler: gt.handler, TLSConfig: tc, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: readTimeout,
+		MaxHeaderBytes: maxHeaderBytes,
+	}
+	return gt, nil
+}
+
+// bounded caps a request's body by its path, before anything reads it, and
+// the requests in flight.
+func (gt *gate) bounded(next http.Handler) http.Handler {
+	slots := make(chan struct{}, maxInFlight)
+	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		select {
+		case slots <- struct{}{}:
+		default:
+			http.Error(rw, "wallet gate: busy", http.StatusServiceUnavailable)
+			return
+		}
+		gt.inFlight.Add(1)
+		defer func() { <-slots; gt.inFlight.Done() }()
+		limit := int64(walletgate.MaxParams)
+		if p := strings.TrimPrefix(r.URL.Path, "/"); r.Method == http.MethodPost && (p == "createAction" || p == "internalizeAction") {
+			limit = walletgate.MaxActionParams
+		}
+		r.Body = http.MaxBytesReader(rw, r.Body, limit+bodyHeadroom)
+		next.ServeHTTP(rw, r)
+	})
+}
+
+// run does the gate's periodic work until ctx ends: refusal counts written,
+// idle sessions dropped, the receipt log's size watched and, when set,
+// rolled over.
+func (gt *gate) run(ctx context.Context) {
+	t := time.NewTicker(tick)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-t.C:
+			gt.housekeep(now)
+		}
+	}
+}
+
+func (gt *gate) housekeep(now time.Time) {
+	if err := gt.log.Flush(); err != nil {
+		gt.logger.Error("gate: refusal counts not recorded", "err", err)
+	}
+	gt.sessions.Sweep(now)
+	size := gt.log.Size()
+	if gt.set.receiptsRoll > 0 && size > gt.set.receiptsRoll {
+		if err := gt.log.Rotate(); err != nil {
+			gt.logger.Error("gate: receipt log not rolled over", "err", err)
+		} else {
+			gt.logger.Info("gate: receipt log rolled over", "size", size)
+			size = gt.log.Size()
+		}
+	}
+	if gt.set.receiptsAlarm > 0 && size > gt.set.receiptsAlarm {
+		gt.logger.Warn("gate: receipt log over its alarm size", "size", size, "alarm", gt.set.receiptsAlarm)
+	}
+}
+
+// drain waits up to the deadline for calls in flight to finish, so their
+// done lines are written before the log is closed.
+func (gt *gate) drain(deadline time.Duration) {
+	done := make(chan struct{})
+	go func() { gt.inFlight.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(deadline):
+		gt.logger.Error("gate: calls still in flight at shutdown")
+	}
 }
 
 func callerKey(h string) *ec.PublicKey {
@@ -110,12 +222,57 @@ func callerKey(h string) *ec.PublicKey {
 }
 
 // serve listens on addr and serves the gate until the server is shut down.
-func (g *gate) serve(addr string) error {
+func (gt *gate) serve(addr string) error {
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
 	}
-	return g.srv.ServeTLS(ln, "", "")
+	return gt.srv.ServeTLS(&perIP{Listener: ln, max: maxConnsPerIP, n: map[string]int{}}, "", "")
+}
+
+// perIP is a listener that closes a connection from an address that
+// already holds max.
+type perIP struct {
+	net.Listener
+	max int
+	mu  sync.Mutex
+	n   map[string]int
+}
+
+func (l *perIP) Accept() (net.Conn, error) {
+	for {
+		c, err := l.Listener.Accept()
+		if err != nil {
+			return nil, err
+		}
+		host, _, _ := net.SplitHostPort(c.RemoteAddr().String())
+		l.mu.Lock()
+		if l.n[host] >= l.max {
+			l.mu.Unlock()
+			_ = c.Close()
+			continue
+		}
+		l.n[host]++
+		l.mu.Unlock()
+		return &countedConn{Conn: c, release: func() {
+			l.mu.Lock()
+			if l.n[host]--; l.n[host] <= 0 {
+				delete(l.n, host)
+			}
+			l.mu.Unlock()
+		}}, nil
+	}
+}
+
+type countedConn struct {
+	net.Conn
+	once    sync.Once
+	release func()
+}
+
+func (c *countedConn) Close() error {
+	c.once.Do(c.release)
+	return c.Conn.Close()
 }
 
 // gateCertificate loads the gate's TLS key from the home, making it on

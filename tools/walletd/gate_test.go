@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -53,6 +54,7 @@ type gateRig struct {
 	wallet   *served
 	dir      string
 	allowed  *ec.PrivateKey
+	gate     *gate
 }
 
 func newKey(t *testing.T) *ec.PrivateKey {
@@ -84,7 +86,7 @@ func startGate(t *testing.T) *gateRig {
 	if err := os.WriteFile(pp, policy, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	g, err := newGate(w, dir, pp, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	g, err := newGate(w, wk.PubKey(), dir, gateSettings{policy: pp, callTimeout: 10 * time.Second}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,14 +94,15 @@ func startGate(t *testing.T) *gateRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	go func() { _ = g.srv.ServeTLS(ln, "", "") }()
+	go func() { _ = g.srv.ServeTLS(&perIP{Listener: ln, max: maxConnsPerIP, n: map[string]int{}}, "", "") }()
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		_ = g.srv.Shutdown(ctx)
+		g.drain(2 * time.Second)
 		_ = g.log.Close()
 	})
-	return &gateRig{base: "https://" + ln.Addr().String(), pin: g.pin, identity: wk.PubKey(), wallet: w, dir: dir, allowed: allowed}
+	return &gateRig{base: "https://" + ln.Addr().String(), pin: g.pin, identity: wk.PubKey(), wallet: w, dir: dir, allowed: allowed, gate: g}
 }
 
 func (rg *gateRig) dial(t *testing.T, caller *ec.PrivateKey, identity *ec.PublicKey, pin string) wallet.Interface {
@@ -169,9 +172,15 @@ func TestGateRefusesACallerNotInPolicy(t *testing.T) {
 	if rg.wallet.n.Load() != 0 {
 		t.Fatal("the refused call reached the wallet")
 	}
+	// A caller the policy does not name writes no line of its own: it is
+	// counted, and the count written on the next flush.
+	if n := len(rg.receipts(t)); n != 0 {
+		t.Fatalf("%d lines for a caller not in the policy", n)
+	}
+	rg.gate.housekeep(time.Now())
 	rs := rg.receipts(t)
-	if len(rs) != 1 || rs[0].Allow || rs[0].Caller != hex.EncodeToString(stranger.PubKey().Compressed()) ||
-		!strings.Contains(rs[0].Reason, walletgate.ReasonNotGranted) {
+	if len(rs) != 1 || rs[0].Event != walletgate.EventRefusals || rs[0].Counts[walletgate.ReasonUnknownCaller] == 0 ||
+		rs[0].Prefixes[hex.EncodeToString(stranger.PubKey().Compressed())[:walletgate.PrefixLen]] == 0 {
 		t.Fatalf("receipts: %+v", rs)
 	}
 }
@@ -212,8 +221,12 @@ func TestGateRefusesAnUnauthenticatedRemoteCaller(t *testing.T) {
 	if resp.StatusCode != http.StatusUnauthorized || rg.wallet.n.Load() != 0 {
 		t.Fatalf("status %d, wallet calls %d", resp.StatusCode, rg.wallet.n.Load())
 	}
+	if n := len(rg.receipts(t)); n != 0 {
+		t.Fatalf("%d lines for an unauthenticated request", n)
+	}
+	rg.gate.housekeep(time.Now())
 	rs := rg.receipts(t)
-	if len(rs) != 1 || rs[0].Allow || rs[0].Reason != walletgate.ReasonUnauthenticated {
+	if len(rs) != 1 || rs[0].Event != walletgate.EventRefusals || rs[0].Counts[walletgate.ReasonUnauthenticated] != 1 {
 		t.Fatalf("receipts: %+v", rs)
 	}
 }
@@ -309,7 +322,7 @@ func TestGateClientRefusesTheWrongWallet(t *testing.T) {
 
 func TestGateNeedsAPolicy(t *testing.T) {
 	pw, _ := wallet.NewCompletedProtoWallet(newKey(t))
-	if _, err := newGate(pw, t.TempDir(), "", slog.Default()); err == nil {
+	if _, err := newGate(pw, nil, t.TempDir(), gateSettings{}, slog.Default()); err == nil {
 		t.Fatal("a gate with no policy")
 	}
 }
@@ -327,5 +340,114 @@ func TestHomeIsLocked(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "key.hex")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("the second walletd made a key in a home it does not hold")
+	}
+}
+
+func TestGateBoundsTheBodyByPath(t *testing.T) {
+	gt := &gate{}
+	h := gt.bounded(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if _, err := io.ReadAll(r.Body); err != nil {
+			http.Error(rw, err.Error(), http.StatusRequestEntityTooLarge)
+		}
+	}))
+	post := func(path string, n int) int {
+		req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(make([]byte, n)))
+		rw := httptest.NewRecorder()
+		h.ServeHTTP(rw, req)
+		return rw.Code
+	}
+	over := walletgate.MaxParams + bodyHeadroom + 1
+	if c := post("/getPublicKey", over); c != http.StatusRequestEntityTooLarge {
+		t.Fatalf("a call over 1 MiB: %d", c)
+	}
+	if c := post("/.well-known/auth", over); c != http.StatusRequestEntityTooLarge {
+		t.Fatalf("a handshake over 1 MiB: %d", c)
+	}
+	if c := post("/createAction", over); c != http.StatusOK {
+		t.Fatalf("an action over 1 MiB: %d", c)
+	}
+}
+
+func TestGateCapsConnectionsPerAddress(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := &perIP{Listener: ln, max: 2, n: map[string]int{}}
+	defer func() { _ = l.Close() }()
+	accepted := make(chan net.Conn, 4)
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			accepted <- c
+		}
+	}()
+	var conns []net.Conn
+	for i := 0; i < 3; i++ {
+		c, err := net.Dial("tcp", ln.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		conns = append(conns, c)
+	}
+	got := []net.Conn{<-accepted, <-accepted}
+	// The third is closed by the listener.
+	_ = conns[2].SetReadDeadline(time.Now().Add(2 * time.Second))
+	if _, err := conns[2].Read(make([]byte, 1)); err == nil {
+		t.Fatal("a third connection from one address was served")
+	}
+	// One closed makes room for another.
+	_ = got[0].Close()
+	c, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case a := <-accepted:
+		_ = a.Close()
+	case <-time.After(2 * time.Second):
+		t.Fatal("no room after a connection closed")
+	}
+	for _, c := range append(conns, c, got[1]) {
+		_ = c.Close()
+	}
+}
+
+func TestGateRollsTheReceiptLogOver(t *testing.T) {
+	rg := startGate(t)
+	if _, err := identityOf(context.Background(), rg.dial(t, rg.allowed, rg.identity, rg.pin)); err != nil {
+		t.Fatal(err)
+	}
+	rg.gate.set.receiptsRoll = 1
+	rg.gate.housekeep(time.Now())
+	old, _ := filepath.Glob(filepath.Join(rg.dir, receiptsFile+".*"))
+	if len(old) != 1 {
+		t.Fatalf("rolled files: %v", old)
+	}
+	rs := rg.receipts(t)
+	if len(rs) != 1 || rs[0].Event != walletgate.EventCheckpoint {
+		t.Fatalf("the new log: %+v", rs)
+	}
+	a, _ := os.ReadFile(old[0])
+	b, _ := os.ReadFile(filepath.Join(rg.dir, receiptsFile))
+	if _, err := walletgate.VerifyLog(bytes.NewReader(append(a, b...))); err != nil {
+		t.Fatalf("the chain across files: %v", err)
+	}
+}
+
+func TestRootKeyMustBePrivate(t *testing.T) {
+	p := filepath.Join(t.TempDir(), "key.hex")
+	k, err := loadOrCreateKey(p)
+	if err != nil || len(k) != 64 {
+		t.Fatalf("a new key: %v", err)
+	}
+	if err := os.Chmod(p, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadOrCreateKey(p); err == nil {
+		t.Fatal("a root key others can read was used")
 	}
 }

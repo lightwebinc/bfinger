@@ -40,11 +40,14 @@ an Arcade installation and its chaintracks instead.
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `-dir` | `~/.bfinger-walletd` | the home: the root key (`key.hex`, generated at 0600 on first run), the SQLite storage, and with `-gate` the gate's TLS key and receipt log |
+| `-dir` | `~/.bfinger-walletd` | the home: the root key (`key.hex`, generated at 0600 on first run, refused if others can read it or it is a link), the SQLite storage, and with `-gate` the gate's TLS key and receipt log |
 | `-take-lease` | off | take the home's lease from another host (see "The home") |
 | `-host-id` | none | this host's identity for the lease, for a host with none that lasts, such as a container |
 | `-gate` | none | `host:port` to serve the gate on, any address (see "The gate") |
-| `-policy` | none | the gate's policy file; `-gate` refuses to start without one |
+| `-policy` | none | the gate's policy file, owned by walletd's user and not writable by others; `-gate` refuses to start without one |
+| `-call-timeout` | `2m` | how long the gate waits on the wallet for one call; a call that times out counts as spent |
+| `-receipts-alarm` | 1 GiB | log a warning every 30 s while `receipts.log` is over this many bytes; 0 for none |
+| `-receipts-rotate` | 0, never | roll `receipts.log` over to `receipts.log.<seq>` past this many bytes (see "Receipts") |
 | `-new-caller-key` | none | write a new caller key to this file at 0600, print its public key, and exit |
 | `-listen` | `127.0.0.1:3301` | loopback only; the wire carries no authentication |
 | `-json` | none | loopback only: serve the BRC-100 HTTP JSON interface too, the one a desktop wallet serves on `127.0.0.1:3321`, for applications that take a `json+http://` wallet URL |
@@ -69,7 +72,9 @@ it any more. In a container, whose host name is new each time, pass
 
 ## The gate
 
-The wire and the JSON interface stay on loopback. A service on another
+The wire and the JSON interface stay on loopback, and a call on them does
+not pass the gate: anything on the host that reaches loopback can use the
+wallet without a policy or a receipt. A service on another
 machine (a provider, a web node, a payee) reaches the wallet through the
 gate, so that its own host holds no key that spends:
 
@@ -77,8 +82,9 @@ gate, so that its own host holds no key that spends:
 | --- | --- |
 | TLS | TLS 1.3 only, key exchange on P-384 only, an AES-GCM suite. The gate's key is ECDSA P-384, self-issued, made on first use (`gate.key` at 0600, `gate.crt`). A client trusts it by its pin, the SHA-384 of its public key, and no authority |
 | BRC-103 over BRC-104 | each side proves its identity key by signing the other's nonce; every request and answer is signed. The gate signs as the wallet's identity key, the client as its **caller key**. A request without these headers, with a signature that does not verify, or with a nonce already used (a replay) is refused before it reaches the wallet |
-| Policy | default deny: each call is named as a permission from its BRC-43 terms (bcommon `walletgate`), and the caller key must hold every permission the call asks, listed in full in `-policy`. `createAction` is held to the caller's ceilings, per call and per UTC day, on the satoshis its outputs carry |
-| Receipts | every decision, allowed or refused, is a line in `receipts.log` in the home, written and synced before the wallet is asked; an allowed call writes a second line with the SHA-384 of the answer before the answer leaves. Each line names the SHA-384 of the line before it. A log that cannot be written refuses the call, and walletd will not start on a log whose chain is broken |
+| Bounds | before anything else: a body of at most 1 MiB (32 MiB for `createAction` and `internalizeAction`), headers of 16 KiB, 64 requests at once (503 past that), 16 connections from one address, and 4096 BRC-103 sessions, each dropped after 15 minutes idle |
+| Policy | default deny: a caller key not in `-policy` is refused before its request body is read. Each call is named as a permission from its BRC-43 terms (bcommon `walletgate`), and the caller key must hold every permission the call asks, listed in full. Protocols beginning `admin` and the baskets `default` and `admin…` are refused whatever the policy says. Every `createAction` is held to the caller's ceilings, per call and per UTC day (the day starts at 00:00 UTC), on the satoshis its outputs carry plus an estimated fee; a caller may also be held to calls per day and a smaller action size |
+| Receipts | every decision on a caller the policy names, allowed or refused, is a line in `receipts.log` in the home, written and synced before the wallet is asked; an allowed call writes a second line with the SHA-384 of the answer before the answer leaves. Each line names the SHA-384 of the line before it. Requests refused before a named caller is known (unauthenticated, an unknown caller or call, bad arguments, too large), and a named caller's refusals past 20 in a burst, are counted and written as one `refusals` line every 30 seconds. A log that cannot be written refuses the call, and walletd will not start on a log whose chain is broken; a last line cut short by a crash is truncated and marked with a `recovered` line |
 
 On the service host, make a caller key and give its public key to the
 wallet's operator:
@@ -96,6 +102,10 @@ The policy names it and what it may do:
   "spend_per_call": 10000, "spend_per_day": 1000000}]}
 ```
 
+The other fields are bcommon's `walletgate` policy: `fee_per_kb` at the top
+(100 by default), and per caller `calls_per_day` and `max_action_bytes`.
+A caller with no `spend_per_call` takes no action at all.
+
 ```console
 $ ./walletd -gate 0.0.0.0:3443 -policy policy.json
 walletd: serving the gate on auth+https://0.0.0.0:3443/?identity=03…&key=CALLER_KEY_FILE#9f…
@@ -112,6 +122,19 @@ The permission names are in bcommon's `walletgate` package documentation
 addresses the service hosts reach: a stolen caller key is worth what its
 grants and ceilings allow until its line is removed from the policy and
 walletd restarted.
+
+### Receipts
+
+`receipts.log` grows by about one line a call. Watch it with
+`-receipts-alarm`; with `-receipts-rotate` walletd rolls it over itself.
+A roll renames it `receipts.log.<seq>` (the last line's number, 20 digits)
+and starts a new `receipts.log` whose first line is a checkpoint: it
+carries the chain (the hash of the last line before it) and the day's
+spend, calls and calls in flight, so walletd restarts on the new file
+alone. The old files, read in order before the current one, verify as one
+chain; archive them, and keep at least the current day's. On shutdown
+walletd waits for calls in flight, up to `-call-timeout`, before it closes
+the log.
 
 ## On a devchain
 

@@ -32,6 +32,7 @@ import (
 	"github.com/bsv-blockchain/go-wallet-toolbox/pkg/wdk"
 
 	"github.com/lightwebinc/bcommon/homelock"
+	"github.com/lightwebinc/bcommon/walletgate"
 	"github.com/lightwebinc/bcommon/wirewallet"
 )
 
@@ -43,7 +44,10 @@ func main() {
 	chaintracks := flag.String("chaintracks", "", "tstn: the chaintracks base URL without /v2 (sets TSTN_CHAINTRACKS_URL; default <arcade>/chaintracks)")
 	jsonListen := flag.String("json", "", "loopback address to serve the BRC-100 HTTP JSON interface on as well (a desktop wallet's: 127.0.0.1:3321); none by default")
 	gateListen := flag.String("gate", "", "address to serve the gate on: TLS with a pinned P-384 key and BRC-103 authentication, each call decided by -policy and written to <dir>/receipts.log; none by default")
-	policy := flag.String("policy", "", "the gate's policy file: the caller keys, the permissions each holds, and their spending ceilings")
+	policy := flag.String("policy", "", "the gate's policy file: the caller keys, the permissions each holds, and their limits")
+	callTimeout := flag.Duration("call-timeout", walletgate.DefaultCallTimeout, "how long the gate waits on the wallet for one call")
+	receiptsAlarm := flag.Int64("receipts-alarm", 1<<30, "log a warning each 30 s while the gate's receipt log is over this many bytes; 0 for none")
+	receiptsRotate := flag.Int64("receipts-rotate", 0, "roll the gate's receipt log over to receipts.log.<seq> past this many bytes, carrying the chain and the day's spend; 0 never")
 	takeLease := flag.Bool("take-lease", false, "take the home's lease from another host: only when nothing there uses it any more")
 	hostID := flag.String("host-id", "", "this host's identity for the home's lease, for a host with none that lasts (a container)")
 	newCaller := flag.String("new-caller-key", "", "write a new caller key to this file (mode 0600), print its public key for a gate's policy, and exit")
@@ -57,7 +61,8 @@ func main() {
 		fmt.Println(hex.EncodeToString(pub.Compressed()))
 		return
 	}
-	o := options{dir: *dir, listen: *listen, jsonListen: *jsonListen, gateListen: *gateListen, policy: *policy,
+	o := options{dir: *dir, listen: *listen, jsonListen: *jsonListen, gateListen: *gateListen,
+		gate:    gateSettings{policy: *policy, callTimeout: *callTimeout, receiptsAlarm: *receiptsAlarm, receiptsRoll: *receiptsRotate},
 		network: *network, arcade: *arcade, chaintracks: *chaintracks, takeLease: *takeLease, hostID: *hostID}
 	if err := run(o); err != nil {
 		fmt.Fprintln(os.Stderr, "walletd:", err)
@@ -90,10 +95,11 @@ func checkLoopback(flagName, addr string) error {
 
 // options are walletd's settings.
 type options struct {
-	dir, listen, jsonListen, gateListen, policy string
-	network, arcade, chaintracks                string
-	takeLease                                   bool
-	hostID                                      string
+	dir, listen, jsonListen, gateListen string
+	gate                                gateSettings
+	network, arcade, chaintracks        string
+	takeLease                           bool
+	hostID                              string
 }
 
 func run(o options) error {
@@ -208,7 +214,7 @@ func run(o options) error {
 	}
 	var gt *gate
 	if o.gateListen != "" {
-		gt, err = newGate(w, dir, o.policy, logger)
+		gt, err = newGate(w, id.PublicKey, dir, o.gate, logger)
 		if err != nil {
 			return fmt.Errorf("gate: %w", err)
 		}
@@ -224,6 +230,9 @@ func run(o options) error {
 		}
 		go func() { errs <- srv.ListenAndServe() }()
 	}
+	if gt != nil {
+		go gt.run(ctx)
+	}
 	// The first server to stop, or the signal, stops them all.
 	var first error
 	select {
@@ -233,7 +242,19 @@ func run(o options) error {
 	shutdown, c := context.WithTimeout(context.Background(), 2*time.Second)
 	defer c()
 	for _, srv := range srvs {
+		if gt != nil && srv == gt.srv {
+			continue
+		}
 		_ = srv.Shutdown(shutdown)
+	}
+	if gt != nil {
+		// A call the gate recorded runs to its end and its done line is
+		// written before the log is closed.
+		grace := o.gate.callTimeout + 5*time.Second
+		gs, gc := context.WithTimeout(context.Background(), grace)
+		_ = gt.srv.Shutdown(gs)
+		gc()
+		gt.drain(grace)
 	}
 	if first != nil && !errors.Is(first, http.ErrServerClosed) {
 		return first
@@ -244,7 +265,7 @@ func run(o options) error {
 // loadOrCreateKey reads the root private key as hex, creating one at 0600
 // when the file does not exist. The key never leaves this process.
 func loadOrCreateKey(path string) (string, error) {
-	raw, err := os.ReadFile(path)
+	raw, err := wirewallet.ReadOwnedFile(path, 4096, 0o077)
 	if err == nil {
 		k := string(raw)
 		for len(k) > 0 && (k[len(k)-1] == '\n' || k[len(k)-1] == ' ') {
