@@ -45,6 +45,13 @@ const (
 	deliveryText = "bfinger delivery v1\n"
 )
 
+// officeStopAfterPay, set by a test, stops a send right after its payment
+// is recorded, with nothing given back.
+var (
+	officeStopAfterPay func() bool
+	errOfficeStopped   = errors.New("stopped after the payment was recorded")
+)
+
 // checkOffice applies bbox's office identifier grammar.
 func checkOffice(s string) error { return boxrec.CheckOffice(s) }
 
@@ -74,6 +81,11 @@ type letter struct {
 	Text   string
 	Sats   uint64
 	Life   time.Duration
+	// OnPay, set with a payment, records it before anything is sealed:
+	// the payment's coin has left the pool by then, so the record that
+	// can put it back must exist before a crash could lose it. An error
+	// abandons the send and gives the coin back.
+	OnPay func(pay *transaction.Transaction, taken []bwallet.Output, expires uint64) error
 }
 
 // lettered is what a sent envelope leaves the sender: the envelope, and
@@ -165,6 +177,17 @@ func sendLetter(ctx context.Context, g *global, signer *bwallet.Signer, pool *bw
 				out.Taken = append(out.Taken, c)
 			}
 		}
+		if l.OnPay != nil {
+			if err := l.OnPay(p.Tx, out.Taken, lt.Expires); err != nil {
+				p.Abort()
+				return nil, err
+			}
+		}
+		// A test stops here, as a run that died would: the coin is out of
+		// the pool and only the record written above knows it.
+		if officeStopAfterPay != nil && officeStopAfterPay() {
+			return nil, errOfficeStopped
+		}
 		doc.Set(boxrec.PlainPayment, p.Member)
 		lt.Pay, out.Pay = p, p.Tx
 	}
@@ -187,9 +210,23 @@ func sendLetter(ctx context.Context, g *global, signer *bwallet.Signer, pool *bw
 	return out, err
 }
 
+// deliveryLine is how many base64 characters one line of a delivery's
+// text holds: a reader prints at most 512 columns of a line (bbox bounds
+// every line it shows), so a delivery on one line would be cut.
+const deliveryLine = 64
+
 // deliveryLetter is a delivery as an envelope's text, and back.
 func deliveryLetter(handoff []byte) string {
-	return deliveryText + base64.StdEncoding.EncodeToString(handoff)
+	b64 := base64.StdEncoding.EncodeToString(handoff)
+	var sb strings.Builder
+	sb.WriteString(deliveryText)
+	for len(b64) > deliveryLine {
+		sb.WriteString(b64[:deliveryLine])
+		sb.WriteByte('\n')
+		b64 = b64[deliveryLine:]
+	}
+	sb.WriteString(b64)
+	return sb.String()
 }
 
 // unwrapDelivery returns the handoff a delivery's envelope text carries,

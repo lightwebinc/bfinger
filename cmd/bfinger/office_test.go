@@ -14,7 +14,9 @@ import (
 
 	"github.com/lightwebinc/bbox/boxrec"
 	"github.com/lightwebinc/bcommon/guard"
+	"github.com/lightwebinc/bcommon/nodeapi"
 	"github.com/lightwebinc/bcommon/pushdrop"
+	"github.com/lightwebinc/bfinger/internal/config"
 	"github.com/lightwebinc/bfinger/internal/publisher/bwallet"
 )
 
@@ -158,7 +160,7 @@ func TestPayThroughTheRecordsOffice(t *testing.T) {
 	reclaimNow = func() time.Time { return time.Unix(int64(n.Expires), 0).Add(time.Hour + time.Second) } //nolint:gosec // test clock
 	t.Cleanup(func() { reclaimNow = time.Now })
 	alice.must("reclaim")
-	if !strings.Contains(alice.stdout, "reclaimable now (pass -yes)") {
+	if !strings.Contains(alice.stdout, "reclaimed (pass -yes to record it)") {
 		t.Fatalf("reclaim without -yes: %s", alice.stdout)
 	}
 	if has, _ := poolHolds(t, alice.home, coin, payTxid); has {
@@ -216,10 +218,32 @@ func TestOfficeFallbacksAndDeliveryText(t *testing.T) {
 	if !strings.Contains(alice.stderr, "publishes no record") || !strings.Contains(alice.stdout, "notice") {
 		t.Fatalf("no record: %s\n%s", alice.stdout, alice.stderr)
 	}
+	// A record that cannot be read stops pay (fail closed), naming the
+	// deliberate way to pay on chain.
+	bobKey := bob.identity()
+	alice.extra = []string{"-host", "http://127.0.0.1:1"}
+	if code := alice.run("pay", bobKey, "2000", "-yes"); code != 1 || !strings.Contains(alice.stderr, "could not be read") ||
+		!strings.Contains(alice.stderr, "bfinger pay "+bobKey+" SATS -broadcast") {
+		t.Fatalf("unreadable record: exit %d %s", code, alice.stderr)
+	}
+	alice.extra = nil
 	h := []byte{0xa1, 0x01, 0x02}
 	back, err := unwrapDelivery([]byte(deliveryLetter(h) + "\n"))
 	if err != nil || string(back) != string(h) {
 		t.Fatalf("delivery text: %x %v", back, err)
+	}
+	big := make([]byte, 1200)
+	for i := range big {
+		big[i] = byte(i)
+	}
+	txt := deliveryLetter(big)
+	for _, l := range strings.Split(txt, "\n") {
+		if len(l) > deliveryLine {
+			t.Fatalf("a line of %d characters: a reader cuts lines over 512 columns", len(l))
+		}
+	}
+	if back, err := unwrapDelivery([]byte(txt)); err != nil || string(back) != string(big) {
+		t.Fatalf("a long delivery's text: %v", err)
 	}
 	if raw, _ := unwrapDelivery(h); string(raw) != string(h) {
 		t.Fatal("a delivery file changed")
@@ -271,5 +295,132 @@ func TestGrantThroughAnOffice(t *testing.T) {
 	bob.must("open", text, "-yes")
 	if !strings.Contains(bob.stdout, "for bob only") {
 		t.Fatalf("open from the envelope's text: %s\n%s", bob.stdout, bob.stderr)
+	}
+}
+
+// onlyNotice is the one payment record in a home.
+func onlyNotice(t *testing.T, e *e2eHome) Notice {
+	t.Helper()
+	paths, _ := filepath.Glob(filepath.Join(e.home, "payments", "*.json"))
+	if len(paths) != 1 {
+		t.Fatalf("%d payment records", len(paths))
+	}
+	return readNotice(t, e, strings.TrimSuffix(filepath.Base(paths[0]), ".json"))
+}
+
+// A run that stops between taking the payment's coin and sealing the
+// envelope leaves the record written before it: reclaim still finds the
+// coin and puts it back once the envelope's time is past.
+func TestReclaimAfterAStopBetweenPaymentAndEnvelope(t *testing.T) {
+	office, err := boxrec.NewOffice("finger", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alice := newE2EHome(t)
+	bob := alice.peer()
+	officeStopAfterPay = func() bool { return true }
+	code := alice.run("pay", bob.identity(), "4000", "-office", office, "-yes")
+	officeStopAfterPay = nil
+	if code == 0 {
+		t.Fatal("the stopped pay succeeded")
+	}
+	if len(envelopesTo(t, alice.host, bob.identity())) != 0 {
+		t.Fatal("an envelope left after the stop")
+	}
+	n := onlyNotice(t, alice)
+	if len(n.Taken) != 1 || n.Envelope != "" || n.Expires == 0 || n.BeefHex == "" {
+		t.Fatalf("record written before the envelope: %+v", n)
+	}
+	coin := n.Taken[0].Outpoint()
+	if has, _ := poolHolds(t, alice.home, coin, n.Txid); has {
+		t.Fatal("the coin is still in the pool after the stop")
+	}
+	reclaimNow = func() time.Time { return time.Unix(int64(n.Expires), 0).Add(2 * time.Hour) } //nolint:gosec // test clock
+	t.Cleanup(func() { reclaimNow = time.Now })
+	alice.must("reclaim", "-yes")
+	if has, change := poolHolds(t, alice.home, coin, n.Txid); !has || change {
+		t.Fatalf("after reclaim: coin %v, change %v\n%s", has, change, alice.stdout)
+	}
+}
+
+// A payment one of whose coins something else spent can never be: reclaim
+// returns the coins still unspent, drops the payment's change, and does
+// so only with -yes.
+func TestReclaimAPaymentSpentElsewhere(t *testing.T) {
+	office, err := boxrec.NewOffice("finger", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	alice := newE2EHome(t)
+	bob := alice.peer()
+	alice.must("pay", bob.identity(), "4000", "-office", office, "-yes")
+	n := onlyNotice(t, alice)
+	// A second coin the record names, still unspent, taken out of the pool
+	// as a payment with two inputs would have taken it.
+	p, err := bwallet.OpenPool(alice.home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var extra bwallet.Output
+	for _, o := range p.Outputs() {
+		if !o.Unproven && o.TxID != n.Txid {
+			extra = o
+			break
+		}
+	}
+	if extra.TxID == "" {
+		t.Fatal("no second coin")
+	}
+	if _, err := p.Remove(extra); err != nil {
+		t.Fatal(err)
+	}
+	n.Taken = append(n.Taken, extra)
+	cfg := config.Defaults()
+	cfg.Home = alice.home
+	if _, err := writeNotice(&global{cfg: cfg}, &n); err != nil {
+		t.Fatal(err)
+	}
+	by := strings.Repeat("ab", 32)
+	alice.chain.SpendElsewhere(n.Taken[0].TxID, n.Taken[0].Vout, by)
+
+	alice.must("reclaim")
+	if !strings.Contains(alice.stdout, "spent by "+by+" (pass -yes") || readNotice(t, alice, n.Txid).Settled != "" {
+		t.Fatalf("without -yes: %s", alice.stdout)
+	}
+	if has, change := poolHolds(t, alice.home, extra.Outpoint(), n.Txid); has || !change {
+		t.Fatal("reclaim without -yes changed the pool")
+	}
+	alice.must("reclaim", "-yes")
+	if has, change := poolHolds(t, alice.home, extra.Outpoint(), n.Txid); !has || change {
+		t.Fatalf("after reclaim: unspent coin back %v, dead change kept %v\n%s", has, change, alice.stdout)
+	}
+	if has, _ := poolHolds(t, alice.home, n.Taken[0].Outpoint(), n.Txid); has {
+		t.Fatal("the coin spent elsewhere came back")
+	}
+	if s := readNotice(t, alice, n.Txid).Settled; !strings.HasPrefix(s, "spent by "+by) || !strings.Contains(s, "1 coin(s) back") {
+		t.Fatalf("settled %q", s)
+	}
+}
+
+type spendAnswer string
+
+func (s spendAnswer) Spender(context.Context, string, uint32) (string, error) { return string(s), nil }
+
+// Every chain source must show a coin unspent: one that names a spender
+// is enough to keep it out of the pool.
+func TestReclaimNeedsEverySourceToAgree(t *testing.T) {
+	n := &Notice{Txid: strings.Repeat("11", 32), Taken: []bwallet.Output{{TxID: strings.Repeat("22", 32)}}}
+	other := strings.Repeat("33", 32)
+	v, err := takenState(context.Background(), []nodeapi.SpendSource{spendAnswer(""), spendAnswer(other)}, n)
+	if err != nil || v.other != other || len(v.unspent) != 0 {
+		t.Fatalf("%+v %v", v, err)
+	}
+	v, _ = takenState(context.Background(), []nodeapi.SpendSource{spendAnswer(""), spendAnswer(n.Txid)}, n)
+	if !v.internalized {
+		t.Fatalf("%+v", v)
+	}
+	v, _ = takenState(context.Background(), []nodeapi.SpendSource{spendAnswer(""), spendAnswer("")}, n)
+	if len(v.unspent) != 1 || v.other != "" || v.internalized {
+		t.Fatalf("%+v", v)
 	}
 }

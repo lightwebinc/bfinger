@@ -292,7 +292,7 @@ without `-yes` or with `-dry-run` (exit 2).
 | `pay` | `-broadcast` | `false` | pay on chain and write the notice, even when the recipient's record names an office; skips reading the record |
 | `pay` | `-expires D` | `24h` | how long an envelope with a payment stays open, at least `2h` |
 | `pay` | `-m TEXT` | none | a message sent with a payment through an office |
-| `reclaim` | `-yes` | `false` | put back the coin of a payment through an office an hour after its envelope closed, when the chain view shows it unspent; without it, only list |
+| `reclaim` | `-yes` | `false` | put back the coin of a payment through an office an hour after its envelope closed, when every chain source configured shows it unspent; without it, only list |
 | `grant`, `deliver` | `-office OFFICE` | none | also send the delivery in an envelope to the reader's bbox office |
 | `create`, `status`, `rotate` | `-set k=v`, `-set k=@file` | none, repeatable | set a body field, from a file with `@`; the key `office` must be a bbox office identifier |
 | `create`, `status`, `rotate` | `-unset k` | none, repeatable | remove a body field |

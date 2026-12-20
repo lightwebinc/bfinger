@@ -32,7 +32,8 @@ func isKeyArg(arg string) bool {
 // office. A record that cannot be read is an error, not a reason to pay
 // on chain: the owner may have asked to be paid through an office.
 func recordOffice(ctx context.Context, g *global, acct string, recipient *ec.PublicKey, stderr *os.File) (string, error) {
-	hint := "pass -office OFFICE to pay through an office, or -broadcast to pay on chain"
+	key := hex.EncodeToString(recipient.Compressed())
+	hint := fmt.Sprintf("to pay on chain deliberately, pay the identity key with -broadcast (bfinger pay %s SATS -broadcast), or pass -office OFFICE to pay through an office", key)
 	lr, err := resolveAndVerify(ctx, g, acct, stderr)
 	if err != nil {
 		var ee *exitError
@@ -82,7 +83,7 @@ func payThroughOffice(ctx context.Context, g *global, p officePay, stdout, stder
 		return nil
 	}
 	if g.cfg.Wallet == "wire" || g.cfg.Funding == "wallet" {
-		return usage("pay through an office needs the embedded wallet and funding = home: bbox's publisher signs and funds from this home")
+		return usage(fmt.Sprintf("pay through office %s needs the embedded wallet and funding = home: bbox's publisher signs and funds from this home. To pay on chain instead, pay with -broadcast", p.office))
 	}
 	e, err := g.wallet()
 	if err != nil {
@@ -92,19 +93,34 @@ func payThroughOffice(ctx context.Context, g *global, p officePay, stdout, stder
 	if text == "" {
 		text = fmt.Sprintf("a payment of %d sat, sent with bfinger", p.sats)
 	}
-	res, err := sendLetter(ctx, g, e.Signer(), e.Pool, letter{Office: p.office, To: p.to, Text: text, Sats: p.sats, Life: p.life}, stderr)
+	n := Notice{Protocol: "bbox", SenderKeyHex: e.Signer().IdentityHex(), RecipientKeyHex: hex.EncodeToString(p.to.Compressed()),
+		Satoshis: p.sats, Office: p.office}
+	path := ""
+	// The record is written as soon as the payment exists, before anything
+	// is sealed: from then on the coin is out of the pool, and this record
+	// is what puts it back.
+	onPay := func(tx *transaction.Transaction, taken []bwallet.Output, expires uint64) error {
+		if len(taken) == 0 {
+			return errors.New("pay: the coin the payment spends could not be identified, so it could never be reclaimed; nothing sent")
+		}
+		beef, err := funding.BEEF(tx)
+		if err != nil {
+			return fmt.Errorf("pay: the payment's BEEF: %w; nothing sent", err)
+		}
+		n.Txid, n.BeefHex, n.Taken, n.Expires, n.SentAt = tx.TxID().String(), hex.EncodeToString(beef), taken, expires, time.Now().UTC()
+		var werr error
+		if path, werr = writeNotice(g, &n); werr != nil {
+			return fmt.Errorf("pay: the payment's record could not be written (%w); nothing sent", werr)
+		}
+		return nil
+	}
+	res, err := sendLetter(ctx, g, e.Signer(), e.Pool, letter{Office: p.office, To: p.to, Text: text, Sats: p.sats, Life: p.life, OnPay: onPay}, stderr)
 	if res == nil {
 		return err
 	}
-	n := Notice{Protocol: "bbox", SenderKeyHex: e.Signer().IdentityHex(), RecipientKeyHex: hex.EncodeToString(p.to.Compressed()),
-		Txid: res.Pay.TxID().String(), Satoshis: p.sats, SentAt: time.Now().UTC(), Office: p.office,
-		Envelope: res.Sent.Txid, Expires: res.Sent.Expires, Taken: res.Taken}
-	if beef, berr := funding.BEEF(res.Pay); berr == nil {
-		n.BeefHex = hex.EncodeToString(beef)
-	}
-	path, werr := writeNotice(g, &n)
-	if werr != nil {
-		return fmt.Errorf("payment %s is in envelope %s, and its record could not be written: %w", n.Txid, n.Envelope, werr)
+	n.Envelope = res.Sent.Txid
+	if _, werr := writeNotice(g, &n); werr != nil {
+		fmt.Fprintf(stderr, "payment %s is in envelope %s; its record %s still lacks the envelope: %v\n", n.Txid, n.Envelope, path, werr)
 	}
 	if err != nil {
 		fmt.Fprintf(stdout, "envelope %s to office %s is persisted and not yet published (%v); the next envelope this home sends publishes it\n  record %s\n", n.Envelope, p.office, err, path)
@@ -135,9 +151,12 @@ const reclaimHelp = `usage: bfinger reclaim [-yes]
 
 Settle every payment this home sent inside a bbox envelope. A payment the
 recipient internalized is recorded as such. One an hour past its
-envelope's expiry, whose coin the chain view shows unspent, mempool
-included, is reclaimed: the coin goes back in the pool and the payment's
-change leaves it (bbox spec section 10). Without -yes nothing changes.`
+envelope's expiry, whose coin every chain source configured (the chain
+view and each node) shows unspent, mempool included, is reclaimed: the
+coin goes back in the pool and the payment's change leaves it (bbox spec
+section 10). A payment whose coin was spent by anything else can never
+be: what is left of it goes back. Without -yes it lists and changes
+nothing.`
 
 // reclaimNow is the clock reclaim judges expiry by; tests move it.
 var reclaimNow = time.Now
@@ -149,7 +168,7 @@ func cmdReclaim(ctx context.Context, g *global, args []string, stdout, stderr *o
 	}
 	fs := flag.NewFlagSet("reclaim", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	yes := fs.Bool("yes", false, "put reclaimed coin back in the pool; without it nothing changes")
+	yes := fs.Bool("yes", false, "settle and put reclaimed coin back in the pool; without it nothing changes")
 	pos, err := collectPositional(fs, args)
 	if err != nil {
 		return err
@@ -157,12 +176,9 @@ func cmdReclaim(ctx context.Context, g *global, args []string, stdout, stderr *o
 	if len(pos) != 0 {
 		return usage("reclaim [-yes]")
 	}
-	chain, err := g.chainView()
+	sources, err := reclaimSources(g)
 	if err != nil {
 		return err
-	}
-	if chain == nil {
-		return usage("reclaim asks a chain view whether a payment's coin is spent: set chain, or a node's asset")
 	}
 	paths, _ := filepath.Glob(filepath.Join(g.cfg.Home, "payments", "*.json"))
 	var pool *bwallet.Pool
@@ -178,39 +194,52 @@ func cmdReclaim(ctx context.Context, g *global, args []string, stdout, stderr *o
 			continue
 		}
 		open++
-		tx, err := noticeTx(&n)
-		if err != nil {
-			fmt.Fprintf(stdout, "%s  unreadable record: %v\n", n.Txid, err)
+		if len(n.Taken) == 0 {
+			fmt.Fprintf(stdout, "%s  the record names no coin: nothing to reclaim\n", n.Txid)
 			continue
 		}
-		verdict, err := spentBy(ctx, chain, tx)
+		v, err := takenState(ctx, sources, &n)
 		if err != nil {
-			fmt.Fprintf(stdout, "%s  the chain view could not answer (%v); asked again next time\n", n.Txid, err)
+			fmt.Fprintf(stdout, "%s  a chain source could not answer (%v); asked again next time\n", n.Txid, err)
 			continue
 		}
-		after := time.Unix(int64(n.Expires), 0).Add(officeReclaimAfter) //nolint:gosec // a clock before 2262
+		var settled string
+		var back []bwallet.Output
 		switch {
-		case verdict == n.Txid:
-			n.Settled = "internalized"
-		case verdict != "":
-			n.Settled = "spent by " + verdict
-		case now.Before(after):
-			fmt.Fprintf(stdout, "%s  %d sat to office %s: open; reclaimable after %s\n", n.Txid, n.Satoshis, n.Office, after.UTC().Format(time.RFC3339))
+		case v.internalized:
+			settled = "internalized"
+		case v.other != "":
+			// The payment can never be: one of its coins is spent by
+			// something else. What is left goes back.
+			settled, back = "spent by "+v.other, v.unspent
+		case n.Expires == 0 || n.Expires < uint64(n.SentAt.Unix())+uint64(officeMinPayLife/time.Second): //nolint:gosec // a clock after 1970
+			fmt.Fprintf(stdout, "%s  the record has no valid expiry, so it is never reclaimed here\n", n.Txid)
 			continue
-		case !*yes:
-			fmt.Fprintf(stdout, "%s  %d sat: reclaimable now (pass -yes)\n", n.Txid, n.Satoshis)
+		case now.Before(time.Unix(int64(n.Expires), 0).Add(officeReclaimAfter)): //nolint:gosec // a clock before 2262
+			fmt.Fprintf(stdout, "%s  %d sat to office %s: open; reclaimable after %s\n", n.Txid, n.Satoshis, n.Office,
+				time.Unix(int64(n.Expires), 0).Add(officeReclaimAfter).UTC().Format(time.RFC3339)) //nolint:gosec // a clock before 2262
 			continue
 		default:
+			settled, back = "reclaimed", v.unspent
+		}
+		if !*yes {
+			fmt.Fprintf(stdout, "%s  %d sat: %s (pass -yes to record it)\n", n.Txid, n.Satoshis, settled)
+			continue
+		}
+		if settled != "internalized" {
 			if pool == nil {
 				if _, pool, err = g.signer(ctx); err != nil {
 					return err
 				}
 			}
-			if err := reclaimCoin(pool, &n); err != nil {
+			if err := reclaimCoin(pool, &n, back); err != nil {
 				return fmt.Errorf("reclaim %s: %w", n.Txid, err)
 			}
-			n.Settled = "reclaimed"
+			if len(back) > 0 && settled != "reclaimed" {
+				settled += fmt.Sprintf("; %d coin(s) back in the pool", len(back))
+			}
 		}
+		n.Settled = settled
 		if _, err := writeNotice(g, &n); err != nil {
 			return err
 		}
@@ -222,39 +251,66 @@ func cmdReclaim(ctx context.Context, g *global, args []string, stdout, stderr *o
 	return nil
 }
 
-// noticeTx is the payment a record holds.
-func noticeTx(n *Notice) (*transaction.Transaction, error) {
-	tx, err := funding.Rebuild("", "", n.BeefHex)
+// reclaimSources are every chain source reclaim asks: the chain view and
+// each node configured. Each must show a coin unspent before it goes back.
+func reclaimSources(g *global) ([]nodeapi.SpendSource, error) {
+	var out []nodeapi.SpendSource
+	chain, err := g.chainView()
 	if err != nil {
 		return nil, err
 	}
-	if tx.TxID().String() != n.Txid {
-		return nil, errors.New("the BEEF is not the payment named")
+	if chain != nil {
+		out = append(out, chain)
 	}
-	return tx, nil
+	for _, s := range g.ownSpends() {
+		out = append(out, s)
+	}
+	if len(out) == 0 {
+		return nil, usage("reclaim asks the chain whether a payment's coin is spent: set chain, or a node's asset")
+	}
+	return out, nil
 }
 
-// spentBy is the transaction that spends the payment's inputs, "" when the
-// chain view, mempool included, shows every one unspent.
-func spentBy(ctx context.Context, spends nodeapi.SpendSource, tx *transaction.Transaction) (string, error) {
-	for _, in := range tx.Inputs {
-		by, err := spends.Spender(ctx, in.SourceTXID.String(), in.SourceTxOutIndex)
-		if err != nil {
-			return "", err
-		}
-		if by != "" {
-			return by, nil
-		}
-	}
-	return "", nil
+// taken is what the chain says of a payment's coins.
+type taken struct {
+	internalized bool
+	other        string
+	unspent      []bwallet.Output
 }
 
-// reclaimCoin puts the coin a payment took back in the pool and takes the
-// payment's change, which can now never be, out of it.
-func reclaimCoin(pool *bwallet.Pool, n *Notice) error {
-	if len(n.Taken) == 0 {
-		return errors.New("the record names no coin to put back")
+// takenState asks every source about every coin the payment took. Any one
+// source naming a spender is enough: the payment itself means the
+// recipient internalized it, anything else means it can never be.
+func takenState(ctx context.Context, sources []nodeapi.SpendSource, n *Notice) (taken, error) {
+	var v taken
+	for _, o := range n.Taken {
+		by := ""
+		for _, s := range sources {
+			b, err := s.Spender(ctx, o.TxID, o.Vout)
+			if err != nil {
+				return v, err
+			}
+			if b != "" {
+				by = b
+				break
+			}
+		}
+		switch {
+		case by == "":
+			v.unspent = append(v.unspent, o)
+		case strings.EqualFold(by, n.Txid):
+			v.internalized = true
+		case v.other == "":
+			v.other = by
+		}
 	}
+	return v, nil
+}
+
+// reclaimCoin puts back the coins of a payment that will never be, and
+// takes the payment's change, which can now never be either, out of the
+// pool.
+func reclaimCoin(pool *bwallet.Pool, n *Notice, back []bwallet.Output) error {
 	for _, o := range pool.Outputs() {
 		if strings.EqualFold(o.TxID, n.Txid) {
 			if _, err := pool.Remove(o); err != nil {
@@ -262,5 +318,8 @@ func reclaimCoin(pool *bwallet.Pool, n *Notice) error {
 			}
 		}
 	}
-	return pool.ReturnAll(n.Taken)
+	if len(back) == 0 {
+		return nil
+	}
+	return pool.ReturnAll(back)
 }

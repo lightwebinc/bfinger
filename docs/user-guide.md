@@ -758,7 +758,8 @@ refused, never paid.
 
 Or send it in an envelope to the reader's bbox office: add `-office OFFICE` to
 `grant` or `deliver`. The delivery travels as the envelope's text (a line
-`bfinger delivery v1`, then base64); the reader saves that text from bbox to a
+`bfinger delivery v1`, then base64 in lines of 64, since bbox prints at most
+512 columns of a line); the reader saves that text from `bbox read` to a
 file and runs `bfinger open` on it, as on a delivery file. The envelope's
 carrier is funded from this home's coin, like a payment through an office
 (section 10).
@@ -919,16 +920,26 @@ office instead of on chain, as the bbox specification's section 10 has it:
   sender's, not a notice).
 - The envelope is open 24 hours (`-expires`, at least 2h). The recipient
   internalizes until an hour before it closes.
+- The record is written the moment the payment exists, before the envelope
+  is sealed, so a run that stops part way still leaves what `reclaim` needs.
 - An hour after it closes, `bfinger reclaim -yes` puts the payment's coin back
-  in your pool, if your chain view (mempool included) shows it unspent.
-  `reclaim` also records a payment the recipient internalized, and without
-  `-yes` only lists. Keep your chain view your own: it decides whether the
-  coin is still yours.
+  in your pool, if every chain source you configured (the chain view and each
+  node, mempool included) shows it unspent; one that names a spender keeps it
+  out. A payment whose coin something else spent can never be: `reclaim`
+  returns what is left of it and drops its change. It also records a payment
+  the recipient internalized, and without `-yes` only lists and changes
+  nothing. Keep your chain sources your own: they decide whether the coin is
+  still yours.
 - `-m TEXT` sends a message with the payment. `-office OFFICE` pays through an
   office the record does not name; `-broadcast` pays on chain as above even
   when it names one. A record that cannot be read stops `pay`, and says so,
-  rather than paying around the owner's choice; one that does not exist pays
-  on chain.
+  rather than paying around the owner's choice (the message gives the
+  `-broadcast` command for the identity key, to pay on chain deliberately);
+  one that does not exist pays on chain. An identity key with no `host` set
+  is paid on chain, with a note, since its record is not read.
+- A record is read as the hosts serve it: one that still names an office its
+  owner left delays the payment (it waits unread in that office, and comes
+  back by `reclaim`), it does not lose it.
 
 The envelope's carrier comes from a small funding tree minted from your pool,
 with bbox's own publisher (its state in `~/.bfinger/bbox/`); it is published

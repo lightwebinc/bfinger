@@ -155,6 +155,9 @@ func cmdPay(ctx context.Context, g *global, args []string, stdout, stderr *os.Fi
 			return err
 		}
 	}
+	if *office == "" && !*onChain && isKeyArg(positional[0]) && g.cfg.Host == "" {
+		fmt.Fprintln(stderr, "note: a key with no host configured: the recipient's record is not read, so an office it names is not used; paying on chain (set host, or pass -office OFFICE)")
+	}
 	if *office != "" {
 		return payThroughOffice(ctx, g, officePay{office: *office, to: recipient, name: name, sats: sats, text: *text,
 			life: *life, yes: *yes && !*dry}, stdout, stderr)

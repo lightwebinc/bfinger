@@ -17,7 +17,11 @@ until 1.0, a minor release may change the configuration.
   A recipient with no record, or no office, is paid on chain as before.
 - `reclaim`: an hour after such an envelope closes, puts the payment's coin
   back in the pool when the chain view shows it unspent, mempool included,
-  and records a payment the recipient internalized. Without `-yes` it lists.
+  and records a payment the recipient internalized; every chain source
+  configured must show the coin unspent. A payment whose coin was spent by
+  anything else gives back what is left of it. Without `-yes` it lists and
+  writes nothing. The payment's record is written before the envelope is
+  sealed, so a run that stops part way can still be reclaimed.
 - `grant` and `deliver` take `-office`: the delivery goes as an envelope's
   text to the reader's office, and `open` reads that text as it reads a
   delivery file.
