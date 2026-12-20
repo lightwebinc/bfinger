@@ -30,6 +30,9 @@ import (
 	"github.com/bsv-blockchain/go-wallet-toolbox/pkg/storage"
 	"github.com/bsv-blockchain/go-wallet-toolbox/pkg/wallet"
 	"github.com/bsv-blockchain/go-wallet-toolbox/pkg/wdk"
+
+	"github.com/lightwebinc/bcommon/homelock"
+	"github.com/lightwebinc/bcommon/wirewallet"
 )
 
 func main() {
@@ -39,8 +42,24 @@ func main() {
 	arcade := flag.String("arcade", "", "tstn: the Arcade base URL (sets TSTN_ARCADE_URL)")
 	chaintracks := flag.String("chaintracks", "", "tstn: the chaintracks base URL without /v2 (sets TSTN_CHAINTRACKS_URL; default <arcade>/chaintracks)")
 	jsonListen := flag.String("json", "", "loopback address to serve the BRC-100 HTTP JSON interface on as well (a desktop wallet's: 127.0.0.1:3321); none by default")
+	gateListen := flag.String("gate", "", "address to serve the gate on: TLS with a pinned P-384 key and BRC-103 authentication, each call decided by -policy and written to <dir>/receipts.log; none by default")
+	policy := flag.String("policy", "", "the gate's policy file: the caller keys, the permissions each holds, and their spending ceilings")
+	takeLease := flag.Bool("take-lease", false, "take the home's lease from another host: only when nothing there uses it any more")
+	hostID := flag.String("host-id", "", "this host's identity for the home's lease, for a host with none that lasts (a container)")
+	newCaller := flag.String("new-caller-key", "", "write a new caller key to this file (mode 0600), print its public key for a gate's policy, and exit")
 	flag.Parse()
-	if err := run(*dir, *listen, *jsonListen, *network, *arcade, *chaintracks); err != nil {
+	if *newCaller != "" {
+		pub, err := wirewallet.NewCallerKey(*newCaller)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "walletd:", err)
+			os.Exit(1)
+		}
+		fmt.Println(hex.EncodeToString(pub.Compressed()))
+		return
+	}
+	o := options{dir: *dir, listen: *listen, jsonListen: *jsonListen, gateListen: *gateListen, policy: *policy,
+		network: *network, arcade: *arcade, chaintracks: *chaintracks, takeLease: *takeLease, hostID: *hostID}
+	if err := run(o); err != nil {
 		fmt.Fprintln(os.Stderr, "walletd:", err)
 		os.Exit(1)
 	}
@@ -69,13 +88,27 @@ func checkLoopback(flagName, addr string) error {
 	return nil
 }
 
-func run(dir, listen, jsonListen, network, arcade, chaintracks string) error {
+// options are walletd's settings.
+type options struct {
+	dir, listen, jsonListen, gateListen, policy string
+	network, arcade, chaintracks                string
+	takeLease                                   bool
+	hostID                                      string
+}
+
+func run(o options) error {
+	dir, listen, jsonListen, network, arcade, chaintracks := o.dir, o.listen, o.jsonListen, o.network, o.arcade, o.chaintracks
 	if err := checkLoopback("listen", listen); err != nil {
 		return err
 	}
 	if jsonListen != "" {
 		if err := checkLoopback("json", jsonListen); err != nil {
 			return err
+		}
+	}
+	if o.gateListen != "" {
+		if _, _, err := net.SplitHostPort(o.gateListen); err != nil {
+			return errors.New("-gate wants host:port")
 		}
 	}
 	if arcade != "" {
@@ -91,6 +124,15 @@ func run(dir, listen, jsonListen, network, arcade, chaintracks string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
+	// The home holds the root key and the wallet's record of its coin: one
+	// process on one host at a time, or two would spend the same outputs.
+	// The flock keeps a second walletd on this host out; the lease, a
+	// walletd on another host that shares the directory.
+	unlock, err := homelock.Lock(context.Background(), dir, homelock.Options{TakeLease: o.takeLease, Override: "-take-lease", HostID: o.hostID})
+	if err != nil {
+		return fmt.Errorf("home %s: %w", dir, err)
+	}
+	defer unlock()
 	keyHex, err := loadOrCreateKey(filepath.Join(dir, "key.hex"))
 	if err != nil {
 		return err
@@ -164,8 +206,22 @@ func run(dir, listen, jsonListen, network, arcade, chaintracks string) error {
 		fmt.Printf("walletd: serving the JSON interface on json+http://%s\n", jsonListen)
 		srvs = append(srvs, &http.Server{Addr: jsonListen, Handler: serveJSON(w, portOf(jsonListen)), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: readTimeout})
 	}
+	var gt *gate
+	if o.gateListen != "" {
+		gt, err = newGate(w, dir, o.policy, logger)
+		if err != nil {
+			return fmt.Errorf("gate: %w", err)
+		}
+		defer func() { _ = gt.log.Close() }()
+		fmt.Printf("walletd: serving the gate on auth+https://%s/?identity=%s&key=<caller key file>#%s\n", o.gateListen, hex.EncodeToString(id.PublicKey.Compressed()), gt.pin)
+		srvs = append(srvs, gt.srv)
+	}
 	errs := make(chan error, len(srvs))
 	for _, srv := range srvs {
+		if gt != nil && srv == gt.srv {
+			go func() { errs <- gt.serve(o.gateListen) }()
+			continue
+		}
 		go func() { errs <- srv.ListenAndServe() }()
 	}
 	// The first server to stop, or the signal, stops them all.
