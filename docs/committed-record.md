@@ -89,6 +89,14 @@ are unknown to this version: any party that re-encodes a record preserves them
 and any party that reads one ignores them (BRC-174 §3.2's rule; a
 reconstruction that drops a field destroys a future extension invisibly).
 
+**The body key `office`.** A body may name its owner's bbox office as the text
+field `office`, a bbox office identifier (`NAME_SUFFIX`, bbox's
+`boxrec.CheckOffice`). A payer that reads it pays inside an envelope to that
+office (bbox specification section 10) instead of on chain. It is additive: it
+is one more text field of the body, so the record format, the wire and the
+hosts are unchanged; a reader that predates it prints it as any field, and a
+payer that predates it pays on chain, as before.
+
 **A key has one encoding.** `identityKey`, `successor` and the key of every
 lock in this document are 33 bytes: the prefix `02` or `03`, then an `x` below
 the field prime `p` that names a point on the curve. A compressed key whose `x`

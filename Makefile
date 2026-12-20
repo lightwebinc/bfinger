@@ -29,8 +29,10 @@ vet:
 #    direct and indirect markers, and no module is replaced;
 #  - the direct set is exactly those two, and each module DEPS_ISOLATED
 #    names, which only the files it names may import: borg, for a private
-#    store granted to a borg group (cmd/bfinger/group.go, owner ruling
-#    2026-12-20), so the reader's own packages stay on go-sdk and bcommon;
+#    store granted to a borg group (cmd/bfinger/group.go), and bbox, for a
+#    payment or a delivery in an envelope to a bbox office
+#    (cmd/bfinger/office.go), both owner rulings of 2026-12-20, so the
+#    reader's own packages stay on go-sdk and bcommon;
 #  - bcommon's own direct requirements are exactly go-sdk. They are its edges
 #    in `go mod graph` at the version selected, less what its go.mod marks
 #    indirect; a go.mod that cannot be read leaves every edge in, and fails;
@@ -43,10 +45,10 @@ vet:
 #  - go-sdk resolves to exactly v1.7.11, with no replacement. Minimal version
 #    selection takes the higher of two pins, so a library asking for a later
 #    go-sdk would change what bfinger ships without a line changing here.
-DEPS_DIRECT := github.com/bsv-blockchain/go-sdk github.com/lightwebinc/bcommon github.com/lightwebinc/borg
+DEPS_DIRECT := github.com/bsv-blockchain/go-sdk github.com/lightwebinc/bcommon github.com/lightwebinc/bbox github.com/lightwebinc/borg
 # DEPS_ISOLATED is each module beyond the two that only the files named may
 # import, as module=file,file.
-DEPS_ISOLATED := github.com/lightwebinc/borg=cmd/bfinger/group.go,cmd/bfinger/group_test.go
+DEPS_ISOLATED := github.com/lightwebinc/bbox=cmd/bfinger/office.go,cmd/bfinger/office_test.go github.com/lightwebinc/borg=cmd/bfinger/group.go,cmd/bfinger/group_test.go
 DEPS_LIB := github.com/lightwebinc/bcommon
 DEPS_LIB_DIRECT := github.com/bsv-blockchain/go-sdk
 DEPS_SDK := github.com/bsv-blockchain/go-sdk v1.7.11

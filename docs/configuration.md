@@ -289,7 +289,13 @@ without `-yes` or with `-dry-run` (exit 2).
 | `fund` | `-batch N` | `30` | coinbase: only on a regtest chain you run (development and tests). Blocks per `generatetoaddress` call |
 | `fund` | `-rescan` | `false` | coinbase: only on a regtest chain you run (development and tests). Re-read the last `-blocks` blocks for coinbase this wallet holds, instead of mining |
 | `pay`, `grant` | `-allow-uncertified` | `false` | send to a handle whose domain declares a certifier without a fully checked certificate (none served, or revocation not checked): the domain's word, for this run |
-| `create`, `status`, `rotate` | `-set k=v`, `-set k=@file` | none, repeatable | set a body field, from a file with `@` |
+| `pay` | `-office OFFICE` | the office the recipient's record names | pay inside an envelope to this bbox office; the payment is not broadcast by the payer |
+| `pay` | `-broadcast` | `false` | pay on chain and write the notice, even when the recipient's record names an office; skips reading the record |
+| `pay` | `-expires D` | `24h` | how long an envelope with a payment stays open, at least `2h` |
+| `pay` | `-m TEXT` | none | a message sent with a payment through an office |
+| `reclaim` | `-yes` | `false` | put back the coin of a payment through an office an hour after its envelope closed, when every chain source configured shows it unspent; without it, only list |
+| `grant`, `deliver` | `-office OFFICE` | none | also send the delivery in an envelope to the reader's bbox office |
+| `create`, `status`, `rotate` | `-set k=v`, `-set k=@file` | none, repeatable | set a body field, from a file with `@`; the key `office` must be a bbox office identifier |
 | `create`, `status`, `rotate` | `-unset k` | none, repeatable | remove a body field |
 | `create`, `status`, `rotate` | `-store name=text`, `-store name=@file` | none, repeatable | publish the value as a sub-record in its own carrier and commit to it from the record |
 | `create`, `status`, `rotate` | `-private name=text`, `-private name=@file` | none, repeatable | publish the value as a private store: salted root, no head, sealed content; its store key goes to `private/<name>.json` |

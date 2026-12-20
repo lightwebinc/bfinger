@@ -352,6 +352,13 @@ func parseTransition(name string, args []string, stderr *os.File) (*transitionFl
 			}
 			v = strings.TrimRight(string(raw), "\n")
 		}
+		// The office is what a payer pays through: one that names no
+		// office would turn every payment away.
+		if k == officeKey {
+			if err := checkOffice(v); err != nil {
+				return fmt.Errorf("-set %s: %q is not a bbox office identifier (NAME_SUFFIX, as bbox office prints it): %w", k, v, err)
+			}
+		}
 		tf.set[k] = v
 		return nil
 	})
