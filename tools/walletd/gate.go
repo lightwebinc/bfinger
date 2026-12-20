@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/bsv-blockchain/go-bsv-middleware/pkg/middleware"
+	"github.com/bsv-blockchain/go-sdk/auth/brc104"
 	ec "github.com/bsv-blockchain/go-sdk/primitives/ec"
 	"github.com/bsv-blockchain/go-sdk/wallet"
 
@@ -50,6 +51,12 @@ const (
 	// maxInFlight is the requests the gate works on at once; past it a
 	// request is answered 503.
 	maxInFlight = 64
+	// maxInFlightPerIP is the requests one address has worked on at once.
+	maxInFlightPerIP = 4
+	// smallBodyTime and actionBodyTime bound reading a request's body: a
+	// call's arguments, and a listed caller's action.
+	smallBodyTime  = 20 * time.Second
+	actionBodyTime = 60 * time.Second
 	// maxConnsPerIP is the connections one address may hold open.
 	maxConnsPerIP = 16
 	// maxSessions and sessionIdle bound the BRC-103 sessions held.
@@ -75,7 +82,10 @@ type gate struct {
 	pin      string
 	log      *walletgate.Log
 	sessions *walletgate.Sessions
+	callers  walletgate.Callers
 	inFlight sync.WaitGroup
+	ipMu     sync.Mutex
+	perIP    map[string]int
 	set      gateSettings
 	logger   *slog.Logger
 }
@@ -106,7 +116,7 @@ func newGate(w wallet.Interface, self *ec.PublicKey, dir string, set gateSetting
 		return nil, fmt.Errorf("receipts: %w", err)
 	}
 	g := &walletgate.Gate{
-		Wallet:      w,
+		Wallet:      walletgate.Own(w),
 		Self:        self,
 		Callers:     policy,
 		Decider:     policy,
@@ -123,7 +133,7 @@ func newGate(w wallet.Interface, self *ec.PublicKey, dir string, set gateSetting
 			logger.Info("gate: refused", "call", rc.Call, "caller", rc.Caller, "name", policy.Name(callerKey(rc.Caller)), "reason", rc.Reason, "receipt", rc.Seq)
 		},
 	}
-	sessions := walletgate.NewSessions(maxSessions, sessionIdle)
+	sessions := walletgate.NewSessions(policy, maxSessions, sessionIdle)
 	// The middleware lets a request without BRC-104 headers through with no
 	// identity, so that the gate counts it; a request whose headers do not
 	// verify, or whose nonce was used, it refuses itself.
@@ -132,23 +142,44 @@ func newGate(w wallet.Interface, self *ec.PublicKey, dir string, set gateSetting
 		middleware.WithAuthLogger(logger),
 		middleware.WithAuthSessionManager(sessions),
 	)
-	gt := &gate{pin: pin, log: rlog, sessions: sessions, set: set, logger: logger}
+	gt := &gate{pin: pin, log: rlog, sessions: sessions, set: set, logger: logger, callers: policy, perIP: map[string]int{}}
 	// The middleware reads a whole body to check its signature, before the
 	// gate's own bounds: the body is bounded here first, by the call the
 	// path names, and the requests worked on at once are bounded too.
 	gt.handler = gt.bounded(auth.HTTPHandler(g))
 	gt.srv = &http.Server{
-		Handler: gt.handler, TLSConfig: tc, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: readTimeout,
+		Handler: gt.handler, TLSConfig: tc, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: actionBodyTime,
 		MaxHeaderBytes: maxHeaderBytes,
 	}
 	return gt, nil
 }
 
-// bounded caps a request's body by its path, before anything reads it, and
-// the requests in flight.
+// bounded bounds a request before anything reads it: the requests in
+// flight, overall and from one address, and the body by what the request
+// shows before authentication. A body may be an action's size only when
+// the path names createAction or internalizeAction and the BRC-104
+// identity header names a caller the policy lists; any other is held to a
+// call's size. The middleware checks the header's signature after; this
+// only keeps a stranger to the small bound.
 func (gt *gate) bounded(next http.Handler) http.Handler {
 	slots := make(chan struct{}, maxInFlight)
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		ip := ipKey(r.RemoteAddr)
+		gt.ipMu.Lock()
+		if gt.perIP[ip] >= maxInFlightPerIP {
+			gt.ipMu.Unlock()
+			http.Error(rw, "wallet gate: busy", http.StatusServiceUnavailable)
+			return
+		}
+		gt.perIP[ip]++
+		gt.ipMu.Unlock()
+		defer func() {
+			gt.ipMu.Lock()
+			if gt.perIP[ip]--; gt.perIP[ip] <= 0 {
+				delete(gt.perIP, ip)
+			}
+			gt.ipMu.Unlock()
+		}()
 		select {
 		case slots <- struct{}{}:
 		default:
@@ -157,13 +188,39 @@ func (gt *gate) bounded(next http.Handler) http.Handler {
 		}
 		gt.inFlight.Add(1)
 		defer func() { <-slots; gt.inFlight.Done() }()
-		limit := int64(walletgate.MaxParams)
-		if p := strings.TrimPrefix(r.URL.Path, "/"); r.Method == http.MethodPost && (p == "createAction" || p == "internalizeAction") {
-			limit = walletgate.MaxActionParams
+		limit, within := int64(walletgate.MaxParams), smallBodyTime
+		if p := strings.TrimPrefix(r.URL.Path, "/"); r.Method == http.MethodPost && (p == "createAction" || p == "internalizeAction") && gt.listed(r) {
+			limit, within = walletgate.MaxActionParams, actionBodyTime
 		}
+		_ = http.NewResponseController(rw).SetReadDeadline(time.Now().Add(within))
 		r.Body = http.MaxBytesReader(rw, r.Body, limit+bodyHeadroom)
 		next.ServeHTTP(rw, r)
 	})
+}
+
+// listed reports that a request's BRC-104 identity header names a caller
+// the policy lists.
+func (gt *gate) listed(r *http.Request) bool {
+	k, err := ec.PublicKeyFromString(r.Header.Get(brc104.HeaderIdentityKey))
+	return err == nil && gt.callers != nil && gt.callers.Known(k)
+}
+
+// ipKey is the address a request or connection counts against: an IPv4
+// address, or an IPv6 address's /64, which one host is commonly given
+// whole.
+func ipKey(addr string) string {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		host = addr
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return host
+	}
+	if v4 := ip.To4(); v4 != nil {
+		return v4.String()
+	}
+	return ip.Mask(net.CIDRMask(64, 128)).String() + "/64"
 }
 
 // run does the gate's periodic work until ctx ends: refusal counts written,
@@ -245,7 +302,7 @@ func (l *perIP) Accept() (net.Conn, error) {
 		if err != nil {
 			return nil, err
 		}
-		host, _, _ := net.SplitHostPort(c.RemoteAddr().String())
+		host := ipKey(c.RemoteAddr().String())
 		l.mu.Lock()
 		if l.n[host] >= l.max {
 			l.mu.Unlock()

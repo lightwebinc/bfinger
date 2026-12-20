@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -20,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bsv-blockchain/go-sdk/auth/brc104"
 	authhttp "github.com/bsv-blockchain/go-sdk/auth/clients/authhttp"
 	ec "github.com/bsv-blockchain/go-sdk/primitives/ec"
 	"github.com/bsv-blockchain/go-sdk/wallet"
@@ -166,22 +168,19 @@ func TestGateRefusesACallerNotInPolicy(t *testing.T) {
 	rg := startGate(t)
 	stranger := newKey(t)
 	_, err := identityOf(context.Background(), rg.dial(t, stranger, rg.identity, rg.pin))
-	if !errors.Is(err, wirewallet.ErrRefused) {
-		t.Fatalf("a caller the policy does not name: %v", err)
+	if err == nil {
+		t.Fatal("a caller the policy does not name was answered")
 	}
 	if rg.wallet.n.Load() != 0 {
 		t.Fatal("the refused call reached the wallet")
 	}
-	// A caller the policy does not name writes no line of its own: it is
-	// counted, and the count written on the next flush.
-	if n := len(rg.receipts(t)); n != 0 {
-		t.Fatalf("%d lines for a caller not in the policy", n)
+	// Its handshake is refused: no session is kept and no line written.
+	if n := rg.gate.sessions.Len(); n != 0 {
+		t.Fatalf("%d sessions kept for a caller not in the policy", n)
 	}
 	rg.gate.housekeep(time.Now())
-	rs := rg.receipts(t)
-	if len(rs) != 1 || rs[0].Event != walletgate.EventRefusals || rs[0].Counts[walletgate.ReasonUnknownCaller] == 0 ||
-		rs[0].Prefixes[hex.EncodeToString(stranger.PubKey().Compressed())[:walletgate.PrefixLen]] == 0 {
-		t.Fatalf("receipts: %+v", rs)
+	if n := len(rg.receipts(t)); n != 0 {
+		t.Fatalf("%d lines for a caller not in the policy", n)
 	}
 }
 
@@ -343,28 +342,103 @@ func TestHomeIsLocked(t *testing.T) {
 	}
 }
 
+// listedKeys lists callers by key.
+type listedKeys map[string]bool
+
+func (k listedKeys) Known(c *ec.PublicKey) bool {
+	return c != nil && k[hex.EncodeToString(c.Compressed())]
+}
+func (listedKeys) Limits(*ec.PublicKey) walletgate.Limits { return walletgate.Limits{} }
+
 func TestGateBoundsTheBodyByPath(t *testing.T) {
-	gt := &gate{}
+	caller := newKey(t)
+	gt := &gate{perIP: map[string]int{}, callers: listedKeys{hex.EncodeToString(caller.PubKey().Compressed()): true}}
 	h := gt.bounded(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		if _, err := io.ReadAll(r.Body); err != nil {
 			http.Error(rw, err.Error(), http.StatusRequestEntityTooLarge)
 		}
 	}))
-	post := func(path string, n int) int {
+	post := func(path string, n int, id *ec.PrivateKey) int {
 		req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(make([]byte, n)))
+		if id != nil {
+			req.Header.Set(brc104.HeaderIdentityKey, hex.EncodeToString(id.PubKey().Compressed()))
+		}
 		rw := httptest.NewRecorder()
 		h.ServeHTTP(rw, req)
 		return rw.Code
 	}
 	over := walletgate.MaxParams + bodyHeadroom + 1
-	if c := post("/getPublicKey", over); c != http.StatusRequestEntityTooLarge {
-		t.Fatalf("a call over 1 MiB: %d", c)
+	for _, c := range []struct {
+		name string
+		path string
+		id   *ec.PrivateKey
+		want int
+	}{
+		{"a call", "/getPublicKey", caller, http.StatusRequestEntityTooLarge},
+		{"a handshake", "/.well-known/auth", nil, http.StatusRequestEntityTooLarge},
+		{"an action with no identity", "/createAction", nil, http.StatusRequestEntityTooLarge},
+		{"an action from a stranger", "/createAction", newKey(t), http.StatusRequestEntityTooLarge},
+		{"an action from a listed caller", "/createAction", caller, http.StatusOK},
+		{"an internalized action from a listed caller", "/internalizeAction", caller, http.StatusOK},
+	} {
+		if got := post(c.path, over, c.id); got != c.want {
+			t.Errorf("%s over 1 MiB: %d, want %d", c.name, got, c.want)
+		}
 	}
-	if c := post("/.well-known/auth", over); c != http.StatusRequestEntityTooLarge {
-		t.Fatalf("a handshake over 1 MiB: %d", c)
+}
+
+func TestGateCapsRequestsInFlightPerAddress(t *testing.T) {
+	release := make(chan struct{})
+	entered := make(chan struct{}, 2*maxInFlightPerIP)
+	gt := &gate{perIP: map[string]int{}}
+	h := gt.bounded(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		entered <- struct{}{}
+		<-release
+	}))
+	serve := func(addr string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/getHeight", nil)
+		req.RemoteAddr = addr
+		rw := httptest.NewRecorder()
+		h.ServeHTTP(rw, req)
+		return rw
 	}
-	if c := post("/createAction", over); c != http.StatusOK {
-		t.Fatalf("an action over 1 MiB: %d", c)
+	var wg sync.WaitGroup
+	for i := 0; i < maxInFlightPerIP; i++ {
+		wg.Add(1)
+		go func() { defer wg.Done(); serve(fmt.Sprintf("[2001:db8::%d]:1000", i+1)) }()
+	}
+	for i := 0; i < maxInFlightPerIP; i++ {
+		<-entered
+	}
+	// Another address in the same /64 is the same address.
+	if rw := serve("[2001:db8::99]:2000"); rw.Code != http.StatusServiceUnavailable {
+		t.Fatalf("past the cap: %d", rw.Code)
+	}
+	// Another /64 is not.
+	done := make(chan *httptest.ResponseRecorder)
+	go func() { done <- serve("[2001:db8:0:1::1]:1000") }()
+	<-entered
+	close(release)
+	if rw := <-done; rw.Code != http.StatusOK {
+		t.Fatalf("another /64: %d", rw.Code)
+	}
+	wg.Wait()
+	if len(gt.perIP) != 0 {
+		t.Fatalf("counts left: %v", gt.perIP)
+	}
+}
+
+func TestIPKey(t *testing.T) {
+	for in, want := range map[string]string{
+		"192.0.2.7:1000":          "192.0.2.7",
+		"[2001:db8::1]:1000":      "2001:db8::/64",
+		"[2001:db8::ffff:1]:1":    "2001:db8::/64",
+		"[2001:db8:0:1::1]:1":     "2001:db8:0:1::/64",
+		"[::ffff:192.0.2.7]:1000": "192.0.2.7",
+	} {
+		if got := ipKey(in); got != want {
+			t.Errorf("%s: %s, want %s", in, got, want)
+		}
 	}
 }
 
