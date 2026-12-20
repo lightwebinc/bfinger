@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -198,5 +199,96 @@ func TestGrantToABorgGroup(t *testing.T) {
 	// A malformed group name is a usage error.
 	if code := e.run("grant", "plan", "borg:Bad:00:Team", "-borg-hosts", hosts); code != 2 {
 		t.Fatalf("bad ref: exit %d\n%s", code, e.stderr)
+	}
+}
+
+// Hosts that roll a group back are refused (the chain shows the token
+// they stop at spent); the home's memory of the floor is the second
+// guard, so a corrupt memory is an error and not an empty one.
+// -group-max-age refuses a key older than asked. A reader that predates
+// group releases refuses one whole.
+func TestGroupRollbackFloorAndAge(t *testing.T) {
+	e := newE2EHome(t)
+	e.must("create", "alice@example.com", "-private", "plan=for the team", "-yes")
+	bob, carol := e.peer(), e.peer()
+	pb, pc := partyOf(t, "bob", bob.home), partyOf(t, "carol", carol.home)
+	team := newTeamOrg(t, pb, pc)
+	hosts := team.serve(t)
+	// Two hosts that keep epoch 0: they never sync again.
+	s1, s2 := borgtest.NewHTTPHost(team.w), borgtest.NewHTTPHost(team.w)
+	t.Cleanup(s1.Close)
+	t.Cleanup(s2.Close)
+	stale := s1.URL + "," + s2.URL
+	team.remove(t, pc, pb)
+	out := filepath.Join(t.TempDir(), "plan.bfg")
+	e.must("grant", "plan", team.ref("Team"), "-borg-hosts", hosts, "-out", out)
+	if !strings.Contains(e.stdout, "epoch 1") {
+		t.Fatalf("grant: %s", e.stdout)
+	}
+	mem := filepath.Join(e.home, groupsFile)
+	// With a spend source that keeps up, the chain itself refuses the
+	// rolled-back hosts: they hold no answer past the spent token.
+	if code := e.run("grant", "plan", team.ref("Team"), "-borg-hosts", stale, "-out", filepath.Join(t.TempDir(), "w")); code != 1 || !strings.Contains(e.stderr, "nothing was sealed") {
+		t.Fatalf("rolled back, spends current: exit %d %s", code, e.stderr)
+	}
+	// A corrupt memory is refused, not read as empty.
+	saved, err := os.ReadFile(mem)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(mem, []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code := e.run("grant", "plan", team.ref("Team"), "-borg-hosts", stale, "-out", filepath.Join(t.TempDir(), "z")); code != 1 || !strings.Contains(e.stderr, "is corrupt") {
+		t.Fatalf("corrupt memory: exit %d %s", code, e.stderr)
+	}
+	if err := os.WriteFile(mem, saved, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Age: an epoch that began longer ago than -group-max-age is refused.
+	team.w.Tip += 200
+	for _, h := range team.hosts {
+		h.Sync()
+	}
+	if code := e.run("grant", "plan", team.ref("Team"), "-borg-hosts", hosts, "-group-max-age", "100", "-out", filepath.Join(t.TempDir(), "a")); code != 1 || !strings.Contains(e.stderr, "-group-max-age 100") {
+		t.Fatalf("old epoch: exit %d %s", code, e.stderr)
+	}
+	e.must("grant", "plan", team.ref("Team"), "-borg-hosts", hosts, "-group-max-age", "1000", "-out", filepath.Join(t.TempDir(), "b"))
+	// The host's half of a delivery predates group releases: it reads a
+	// release as seven members, and refuses this one whole.
+	if code := e.run("deliver", out, "-yes"); code != 1 {
+		t.Fatalf("deliver of a group release: exit %d %s", code, e.stderr)
+	}
+}
+
+// The memory keeps the highest gseq and epoch seen per group across runs,
+// never lowers them, and a broken file fails closed.
+func TestGroupMemoryFloor(t *testing.T) {
+	path := filepath.Join(t.TempDir(), groupsFile)
+	var origin [borgrec.OriginLen]byte
+	var id [borgrec.GroupIDLen]byte
+	id[0] = 1
+	m := &groupMemory{MemMemory: borgreader.NewMemMemory(), path: path}
+	if err := m.See("h", origin, id, 5, 2); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.See("h", origin, id, 3, 1); err != nil {
+		t.Fatal(err)
+	}
+	later := &groupMemory{MemMemory: borgreader.NewMemMemory(), path: path}
+	if g, e, ok := later.Seen("h", origin, id); !ok || g != 5 || e != 2 {
+		t.Fatalf("floor across runs: %d %d %v", g, e, ok)
+	}
+	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := later.load(); err == nil {
+		t.Fatal("a corrupt memory read as empty")
+	}
+	if g, _, ok := later.Seen("h", origin, id); !ok || g != math.MaxUint64 {
+		t.Fatal("a corrupt memory did not fail closed")
+	}
+	if err := later.See("h", origin, id, 6, 2); err == nil {
+		t.Fatal("a corrupt memory was overwritten")
 	}
 }

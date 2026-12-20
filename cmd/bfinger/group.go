@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -197,21 +198,37 @@ func groupKey(hall string, origin [borgrec.OriginLen]byte, id [borgrec.GroupIDLe
 	return hall + ":" + hex.EncodeToString(origin[:]) + ":" + hex.EncodeToString(id[:])
 }
 
-func (m *groupMemory) load() map[string]seenGroup {
+// load reads the file. One that cannot be read or parsed is an error,
+// never an empty memory: an empty one would reset every group's floor
+// and let a host roll a group back to an epoch already seen.
+func (m *groupMemory) load() (map[string]seenGroup, error) {
 	out := map[string]seenGroup{}
 	if m.path == "" {
-		return out
+		return out, nil
 	}
-	if raw, err := os.ReadFile(m.path); err == nil {
-		_ = json.Unmarshal(raw, &out)
+	raw, err := os.ReadFile(m.path)
+	if errors.Is(err, os.ErrNotExist) {
+		return out, nil
 	}
-	return out
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", m.path, err)
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, fmt.Errorf("%s is corrupt (%w): it holds the epoch floor of every group this home has seen; restore it from a backup, or remove it knowing every floor goes with it", m.path, err)
+	}
+	return out, nil
 }
 
 func (m *groupMemory) Seen(hall string, origin [borgrec.OriginLen]byte, group [borgrec.GroupIDLen]byte) (uint64, uint64, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	s, ok := m.load()[groupKey(hall, origin, group)]
+	all, err := m.load()
+	if err != nil {
+		// Checked when the client opened; a file broken since then fails
+		// closed: no epoch is above this floor, so every read is refused.
+		return math.MaxUint64, math.MaxUint64, true
+	}
+	s, ok := all[groupKey(hall, origin, group)]
 	if g, e, ok2 := m.MemMemory.Seen(hall, origin, group); ok2 && (!ok || g > s.Gseq) {
 		return g, max(e, s.Epoch), true
 	}
@@ -227,7 +244,10 @@ func (m *groupMemory) See(hall string, origin [borgrec.OriginLen]byte, group [bo
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	all := m.load()
+	all, err := m.load()
+	if err != nil {
+		return err
+	}
 	k := groupKey(hall, origin, group)
 	s := all[k]
 	all[k] = seenGroup{Gseq: max(s.Gseq, gseq), Epoch: max(s.Epoch, epoch)}
@@ -257,6 +277,9 @@ func (g *global) borgClient(ctx context.Context, hostsFlag string) (*borgClient,
 	mem := &groupMemory{MemMemory: borgreader.NewMemMemory()}
 	if g.cfg.Home != "" {
 		mem.path = filepath.Join(g.cfg.Home, groupsFile)
+	}
+	if _, err := mem.load(); err != nil {
+		return nil, &exitError{1, err.Error()}
 	}
 	return &borgClient{b: b, mem: mem, now: time.Now}, nil
 }

@@ -755,9 +755,16 @@ no member and spends nothing, so hand it to the members by any means. A
 member removed later still opens releases made before the removal; grant
 again after it, and the new release is sealed to the next epoch. A key that
 cannot be confirmed on the chain stops the grant, and `-group-max-age BLOCKS`
-refuses a key older than that (the organization's own limit applies anyway).
-Set `borg_hosts` to skip the flag. A reader older than group releases refuses
-the file as a release that does not verify.
+refuses a key older than that. The organization's own limit applies anyway,
+but an organization that never rotates on a schedule sets none: then, without
+`-group-max-age`, nothing bounds the key's age. Set `borg_hosts` to skip the
+flag. `-borg-hosts` takes one host or several (borg asks as many independent
+hosts as the organization requires). A host can withhold, which stops the
+grant with nothing sealed, but cannot roll a group back to an older epoch:
+the chain shows the state it stops at spent, and this home keeps the highest
+epoch it has seen of each group in `borg-groups.json` (a corrupt file stops
+every group grant and open until it is restored or removed). A reader older
+than group releases refuses the file as a release that does not verify.
 
 `UNSUPPORTED` on a store means the reader lacks a store feature; a reader too
 old for stores refuses the record with
