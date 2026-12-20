@@ -753,6 +753,22 @@ Frozen by the first private store handed out:
   (members from 0, the manifest at `count`); the inner map's keys `body`,
   `originator` and `sig`; the originator derivation and digest.
 
+Frozen by the first group release handed out (a third envelope kind beside
+the release and the delivery, added without changing either):
+
+- its ten members `v`, `identity`, `hall`, `origin`, `group`, `epoch`,
+  `contentId`, `nonce`, `sealed` and `sig`, and version `1`;
+- the domain string `bfinger group release v1` and the release signature's
+  protocol and key id, which it shares;
+- that `sealed` is a bcommon `groupseal` version 1 envelope of the store key
+  to the epoch's receiving key under the context `[hall, origin, group,
+  epoch]`, with aad SHA-256 of the domain string, a zero byte, the identity,
+  the content id and the nonce.
+
+A reader that predates it reads a release as exactly seven members and a
+handoff as its own map, so it refuses a group release whole and never reads
+it as a release to someone.
+
 Frozen by the first `links` store published:
 
 - the store name `links`; the line grammar of §5 and its bounds (32, 32,

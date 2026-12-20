@@ -85,6 +85,7 @@ settlement leg and fee policy.
 | `private_hosts` | `-private-hosts` | `false` | name resolution: `true` lets a name's domain be at an address that is not public (loopback, a private network, link-local), for a lab or a domain served inside a private network. It is off by default because a name comes from someone else, and with it on a name can point the reader at any host this machine can reach. An address in place of a domain (`alice@10.0.0.1`) is not a name and is refused either way; use `-host` with an identity key |
 | `timeout` | `-timeout` | `15s` | every request, as a Go duration |
 | `facade` | none | none | every sending command and `publish -resume`: the overlay host base URL the objects are posted to (`<facade>/submit`), or several separated by commas, each sent every object (an object counts once one took it; each that missed it is named on stderr). `publish -facade` overrides it for one run |
+| `borg_hosts` | none | none | `grant` to a borg group and `open` of a group release: the borg hosts the group's organization is read from, comma separated, two or more for a read a single host cannot steer. `-borg-hosts` overrides it |
 | `messagebox` | none | none | `grant`, `deliver` and `inbox`: the BRC-33 message box server private store deliveries are sent through and taken from |
 | `settle` | none | `arcade:main` on `main`, `arcade:test` on `test`; none on `regtest` | every sending command, see [Settlement legs](#settlement-legs) |
 | `arcade_key` | none | none | bearer token for an `arcade:` or `arc:` leg, sent nowhere else |

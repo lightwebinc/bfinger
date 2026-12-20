@@ -3,6 +3,21 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org);
 until 1.0, a minor release may change the configuration.
 
+## Unreleased
+
+### Added
+
+- A private store can be granted to a borg group: `grant <store>
+  borg:HALL:ORIGIN:GROUP -borg-hosts URL,URL` reads the group's current
+  receiving key from its organization on the chain (borg's reader, your own
+  headers and chain view, the organization's age limit and `-group-max-age`)
+  and writes a group release, the store key sealed with bcommon `groupseal`
+  and signed by the identity. Each member of that epoch opens it with
+  `open FILE -borg-hosts URL,URL`; nobody else does, and the file names no
+  member. A new envelope kind (`bfinger group release v1`), additive: a
+  reader that predates it refuses the file. New config key `borg_hosts`.
+  bfinger imports borg (v0.15.0) in one file, `cmd/bfinger/group.go`.
+
 ## 0.14.0 - 2026-12-19
 
 ### Added

@@ -743,6 +743,22 @@ which writes each delivery for them under `~/.bfinger/deliveries/` and
 acknowledges it, then `bfinger open` on the file. A box that wants payment is
 refused, never paid.
 
+**Granting a borg group.** `bfinger grant plan borg:HALL:ORIGIN:Team
+-borg-hosts https://borg1.example.com,https://borg2.example.com` (the group by
+its name or its 32-digit id, the organization as borg prints it) reads the
+group's current key from its organization on the chain, through your own
+header source and chain view, and writes a **group release**: the store key
+sealed to that key and signed by you. Every member of the group's current
+epoch opens it with `bfinger open plan.bfg -borg-hosts ...`, which reads the
+member's own key of that epoch through borg; nobody else does. The file names
+no member and spends nothing, so hand it to the members by any means. A
+member removed later still opens releases made before the removal; grant
+again after it, and the new release is sealed to the next epoch. A key that
+cannot be confirmed on the chain stops the grant, and `-group-max-age BLOCKS`
+refuses a key older than that (the organization's own limit applies anyway).
+Set `borg_hosts` to skip the flag. A reader older than group releases refuses
+the file as a release that does not verify.
+
 `UNSUPPORTED` on a store means the reader lacks a store feature; a reader too
 old for stores refuses the record with
 `REFUSED-DECODE ... field has the wrong shape: ref`. Both are cured by
