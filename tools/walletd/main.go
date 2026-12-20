@@ -213,7 +213,7 @@ func run(o options) error {
 			return fmt.Errorf("gate: %w", err)
 		}
 		defer func() { _ = gt.log.Close() }()
-		fmt.Printf("walletd: serving the gate on auth+https://%s/?identity=%s&key=<caller key file>#%s\n", o.gateListen, hex.EncodeToString(id.PublicKey.Compressed()), gt.pin)
+		fmt.Printf("walletd: serving the gate on auth+https://%s/?identity=%s&key=CALLER_KEY_FILE#%s\n", o.gateListen, hex.EncodeToString(id.PublicKey.Compressed()), gt.pin)
 		srvs = append(srvs, gt.srv)
 	}
 	errs := make(chan error, len(srvs))

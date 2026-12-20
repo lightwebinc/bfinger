@@ -98,11 +98,11 @@ The policy names it and what it may do:
 
 ```console
 $ ./walletd -gate 0.0.0.0:3443 -policy policy.json
-walletd: serving the gate on auth+https://0.0.0.0:3443/?identity=03…&key=<caller key file>#9f…
+walletd: serving the gate on auth+https://0.0.0.0:3443/?identity=03…&key=CALLER_KEY_FILE#9f…
 ```
 
 The service takes the printed URL as its wallet setting, with its host in
-place of `0.0.0.0` and its caller key's path in `key=`; bcommon's
+place of `0.0.0.0` and its caller key's path in place of `CALLER_KEY_FILE`; bcommon's
 `jsonwallet.Open` reads it. Two pins, comma-separated, carry a TLS key
 rotation: add the next pin to every client, then change the gate's key.
 The permission names are in bcommon's `walletgate` package documentation
