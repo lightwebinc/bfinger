@@ -133,6 +133,7 @@ func cmdGrant(ctx context.Context, g *global, args []string, stdout, stderr *os.
 	readerData := fs.String("reader-data", "", "what to commit to about the reader in the anchor, kept here with its salt, never on chain")
 	borgHosts := fs.String("borg-hosts", "", "a borg group reader: the hosts its organization is read from, comma separated (default the borg_hosts key)")
 	maxAge := fs.Uint("group-max-age", 0, "a borg group reader: refuse a group key whose epoch began more than this many blocks ago (0: the organization's own limit)")
+	fs.BoolVar(&g.allowUncertified, "allow-uncertified", false, "grant a handle whose domain declares a certifier without a checked certificate (the domain's word)")
 	pos, err := collectPositional(fs, args)
 	if err != nil {
 		return err

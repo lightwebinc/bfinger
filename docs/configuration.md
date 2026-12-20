@@ -253,6 +253,7 @@ side of the address. `-json` and `-v` are also global flags.
 | `-open FILE` | none, repeatable | a private store's store key, handed to you by its publisher: the store is read and proven against the record |
 | `-yes` | `false` | accept a first-contact pin without prompting. Required in a script |
 | `-accept-unmined` | `true` for a lookup, `false` for `verify` | exit 0 on `VERIFIED-UNMINED`. Turn off with `-accept-unmined=false` |
+| `-kill-check` | `false` | ask a node of your own whether the carrier's funding output was swept by a mined transaction: the owner's kill, reported as `REFUSED-KILLED`. Asks only `asset` and the `asset:` entries of `chain`, never a public index such as `woc:`; with none configured it is a usage error. The spender is fetched and must spend that output, and its proof must verify against your headers. A spend not mined yet is a warning on stderr and does not refuse |
 | `-ansi` | `false` | let a record's color through: SGR sequences only, re-validated, each colored value ending with a reset |
 | `-ascii` | `false`, or `true` when the locale is not UTF-8 | print characters above 7 bits as `?` |
 | `-watch` | `false` | poll and print every change until interrupted |
@@ -287,6 +288,7 @@ without `-yes` or with `-dry-run` (exit 2).
 | `fund` | `-blocks N` | `101` | coinbase: only on a regtest chain you run (development and tests). Blocks to mine to the fund address; coinbase matures after 100 more |
 | `fund` | `-batch N` | `30` | coinbase: only on a regtest chain you run (development and tests). Blocks per `generatetoaddress` call |
 | `fund` | `-rescan` | `false` | coinbase: only on a regtest chain you run (development and tests). Re-read the last `-blocks` blocks for coinbase this wallet holds, instead of mining |
+| `pay`, `grant` | `-allow-uncertified` | `false` | send to a handle whose domain declares a certifier without a fully checked certificate (none served, or revocation not checked): the domain's word, for this run |
 | `create`, `status`, `rotate` | `-set k=v`, `-set k=@file` | none, repeatable | set a body field, from a file with `@` |
 | `create`, `status`, `rotate` | `-unset k` | none, repeatable | remove a body field |
 | `create`, `status`, `rotate` | `-store name=text`, `-store name=@file` | none, repeatable | publish the value as a sub-record in its own carrier and commit to it from the record |

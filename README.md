@@ -123,12 +123,15 @@ the header daemon bheaderd, no database (`deploy/engine`). The two
 TypeScript host modules under `host/` are frozen; the `finger-host:<version>`
 image and the one-file host stack (`deploy/compose.yaml`) run them.
 
-Designed, not built yet: handle-certificate verification (BRC-52: the check is
-in bcommon's `resolve` package; the reader does not call it yet), a messagebox for payment
+Where a domain declares a certifier, a handle certificate the domain serves
+is checked (BRC-52, BRC-169), its revocation through your own node, and a
+lookup can ask your own node whether a record was killed (`-kill-check`).
+
+Designed, not built yet: a messagebox for payment
 notices (bbox, a sibling application; `bfinger pay` writes its notice to a
 local file until it delivers over one), delegation and the named stores it
 writes, host-side charging for lookups, content only a payer can read
-(BRC-369), and a reader-side spend check.
+(BRC-369).
 [docs/architecture.md](docs/architecture.md#seams) lists them all, and
 [docs/overview.md](docs/overview.md#the-seams-left-open) explains the hook
 that makes each possible.
