@@ -6,7 +6,7 @@ require (
 	github.com/bsv-blockchain/go-bsv-middleware v0.16.9
 	github.com/bsv-blockchain/go-sdk v1.7.12
 	github.com/bsv-blockchain/go-wallet-toolbox v0.194.0
-	github.com/lightwebinc/bcommon v0.58.2-0.20261220171508-076152b183b7
+	github.com/lightwebinc/bcommon v0.58.2-0.20261220173138-89fa63889e31
 )
 
 require (

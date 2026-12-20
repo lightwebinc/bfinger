@@ -26,6 +26,7 @@ import (
 	ec "github.com/bsv-blockchain/go-sdk/primitives/ec"
 	"github.com/bsv-blockchain/go-sdk/wallet"
 	"github.com/bsv-blockchain/go-sdk/wallet/serializer"
+	"github.com/bsv-blockchain/go-wallet-toolbox/pkg/wdk"
 
 	"github.com/lightwebinc/bcommon/homelock"
 	"github.com/lightwebinc/bcommon/walletgate"
@@ -523,5 +524,59 @@ func TestRootKeyMustBePrivate(t *testing.T) {
 	}
 	if _, err := loadOrCreateKey(p); err == nil {
 		t.Fatal("a root key others can read was used")
+	}
+}
+
+// Action-sized bodies are taken at most maxLargeBodies at once, from all
+// addresses: a forged identity header can delay actions, not exhaust
+// memory.
+func TestGateBoundsLargeBodiesOverall(t *testing.T) {
+	caller := newKey(t)
+	gt := &gate{perIP: map[string]int{}, callers: listedKeys{hex.EncodeToString(caller.PubKey().Compressed()): true}}
+	release := make(chan struct{})
+	entered := make(chan struct{}, maxLargeBodies+2)
+	h := gt.bounded(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		entered <- struct{}{}
+		<-release
+	}))
+	serve := func(path, addr string) int {
+		req := httptest.NewRequest(http.MethodPost, path, nil)
+		req.RemoteAddr = addr
+		req.Header.Set(brc104.HeaderIdentityKey, hex.EncodeToString(caller.PubKey().Compressed()))
+		rw := httptest.NewRecorder()
+		h.ServeHTTP(rw, req)
+		return rw.Code
+	}
+	var wg sync.WaitGroup
+	for i := 0; i < maxLargeBodies; i++ {
+		wg.Add(1)
+		go func() { defer wg.Done(); serve("/createAction", fmt.Sprintf("192.0.2.%d:1", i+1)) }()
+	}
+	for i := 0; i < maxLargeBodies; i++ {
+		<-entered
+	}
+	if c := serve("/createAction", "198.51.100.1:1"); c != http.StatusServiceUnavailable {
+		t.Fatalf("a large body past the bound: %d", c)
+	}
+	small := make(chan int)
+	go func() { small <- serve("/getHeight", "198.51.100.2:1") }()
+	<-entered
+	close(release)
+	if c := <-small; c != http.StatusOK {
+		t.Fatalf("a small body while large ones are held: %d", c)
+	}
+	wg.Wait()
+}
+
+func TestBeforeBroadcast(t *testing.T) {
+	for err, want := range map[error]bool{
+		fmt.Errorf("create action failed: %w", wdk.ErrNotEnoughFunds): true,
+		fmt.Errorf("create action failed: %w", wdk.ErrUTXOContention): true,
+		errors.New("broadcast failed"):                                false,
+		fmt.Errorf("x: %w", context.DeadlineExceeded):                 false,
+	} {
+		if got := beforeBroadcast(err); got != want {
+			t.Errorf("%v: %v, want %v", err, got, want)
+		}
 	}
 }

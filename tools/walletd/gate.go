@@ -18,6 +18,7 @@ import (
 	"github.com/bsv-blockchain/go-sdk/auth/brc104"
 	ec "github.com/bsv-blockchain/go-sdk/primitives/ec"
 	"github.com/bsv-blockchain/go-sdk/wallet"
+	"github.com/bsv-blockchain/go-wallet-toolbox/pkg/wdk"
 
 	"github.com/lightwebinc/bcommon/walletgate"
 	"github.com/lightwebinc/bcommon/wirewallet"
@@ -53,6 +54,11 @@ const (
 	maxInFlight = 64
 	// maxInFlightPerIP is the requests one address has worked on at once.
 	maxInFlightPerIP = 4
+	// maxLargeBodies is the requests with an action-sized body taken at
+	// once, from all addresses: the identity header that admits one is not
+	// checked until the body is read, so this bounds the memory a forged
+	// header can hold.
+	maxLargeBodies = 4
 	// smallBodyTime and actionBodyTime bound reading a request's body: a
 	// call's arguments, and a listed caller's action.
 	smallBodyTime  = 20 * time.Second
@@ -116,7 +122,7 @@ func newGate(w wallet.Interface, self *ec.PublicKey, dir string, set gateSetting
 		return nil, fmt.Errorf("receipts: %w", err)
 	}
 	g := &walletgate.Gate{
-		Wallet:      walletgate.Own(w),
+		Wallet:      walletgate.Own(w, beforeBroadcast),
 		Self:        self,
 		Callers:     policy,
 		Decider:     policy,
@@ -163,6 +169,7 @@ func newGate(w wallet.Interface, self *ec.PublicKey, dir string, set gateSetting
 // only keeps a stranger to the small bound.
 func (gt *gate) bounded(next http.Handler) http.Handler {
 	slots := make(chan struct{}, maxInFlight)
+	large := make(chan struct{}, maxLargeBodies)
 	return http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		ip := ipKey(r.RemoteAddr)
 		gt.ipMu.Lock()
@@ -190,7 +197,14 @@ func (gt *gate) bounded(next http.Handler) http.Handler {
 		defer func() { <-slots; gt.inFlight.Done() }()
 		limit, within := int64(walletgate.MaxParams), smallBodyTime
 		if p := strings.TrimPrefix(r.URL.Path, "/"); r.Method == http.MethodPost && (p == "createAction" || p == "internalizeAction") && gt.listed(r) {
-			limit, within = walletgate.MaxActionParams, actionBodyTime
+			select {
+			case large <- struct{}{}:
+				defer func() { <-large }()
+				limit, within = walletgate.MaxActionParams, actionBodyTime
+			default:
+				http.Error(rw, "wallet gate: busy", http.StatusServiceUnavailable)
+				return
+			}
 		}
 		_ = http.NewResponseController(rw).SetReadDeadline(time.Now().Add(within))
 		r.Body = http.MaxBytesReader(rw, r.Body, limit+bodyHeadroom)
@@ -268,6 +282,12 @@ func (gt *gate) drain(deadline time.Duration) {
 	case <-time.After(deadline):
 		gt.logger.Error("gate: calls still in flight at shutdown")
 	}
+}
+
+// beforeBroadcast reports a toolbox createAction error that comes before
+// anything was broadcast: only such an error gives the spend back.
+func beforeBroadcast(err error) bool {
+	return errors.Is(err, wdk.ErrNotEnoughFunds) || errors.Is(err, wdk.ErrUTXOContention)
 }
 
 func callerKey(h string) *ec.PublicKey {
