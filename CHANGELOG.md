@@ -3,35 +3,6 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org);
 until 1.0, a minor release may change the configuration.
 
-## Unreleased
-
-### Added
-
-- A record can name its owner's bbox office (`-set office=NAME_SUFFIX`,
-  checked against bbox's office grammar), and `pay` reads it: a recipient
-  whose record names an office is paid inside an encrypted envelope to it,
-  as bbox's specification section 10 has it. The payer never broadcasts the
-  payment; the recipient internalizes it with bbox, until an hour before the
-  envelope closes (24h by default, `-expires`, at least 2h). `-m` adds a
-  message, `-office` names an office, `-broadcast` pays on chain as before.
-  A recipient with no record, or no office, is paid on chain as before.
-- `reclaim`: an hour after such an envelope closes, puts the payment's coin
-  back in the pool when the chain view shows it unspent, mempool included,
-  and records a payment the recipient internalized; every chain source
-  configured must show the coin unspent. A payment whose coin was spent by
-  anything else gives back what is left of it. Without `-yes` it lists and
-  writes nothing. The payment's record is written before the envelope is
-  sealed, so a run that stops part way can still be reclaimed.
-- `grant` and `deliver` take `-office`: the delivery goes as an envelope's
-  text to the reader's office, and `open` reads that text as it reads a
-  delivery file.
-- bfinger imports bbox (v0.10.1: `send`, `boxrec`) in one file,
-  `cmd/bfinger/office.go`; `make deps-check` refuses any other importer.
-
-**Changed for users:** `pay` to a name (or to a key, with `host` set) reads
-the recipient's record first, and stops when it cannot be read, rather than
-paying around an office the owner may have named; `-broadcast` skips the read.
-
 ## 0.15.0 - 2026-12-20
 
 ### Added
@@ -62,6 +33,40 @@ paying around an office the owner may have named; `-broadcast` skips the read.
   spend not mined yet is noted in the trace, with a warning on standard
   error, and does not refuse; a node that cannot answer exits 2. Off by
   default. Closes F13.
+- A private store can be granted to a borg group: `grant <store>
+  borg:HALL:ORIGIN:GROUP -borg-hosts URL,URL` reads the group's current
+  receiving key from its organization on the chain (borg's reader, your own
+  headers and chain view, the organization's age limit and `-group-max-age`)
+  and writes a group release, the store key sealed with bcommon `groupseal`
+  and signed by the identity. Each member of that epoch opens it with
+  `open FILE -borg-hosts URL,URL`; nobody else does, and the file names no
+  member. A new envelope kind (`bfinger group release v1`), additive: a
+  reader that predates it refuses the file. New config key `borg_hosts`.
+  bfinger imports borg (v0.15.0) in one file, `cmd/bfinger/group.go`.
+- A record can name its owner's bbox office (`-set office=NAME_SUFFIX`,
+  checked against bbox's office grammar), and `pay` reads it: a recipient
+  whose record names an office is paid inside an encrypted envelope to it,
+  as bbox's specification section 10 has it. The payer never broadcasts the
+  payment; the recipient internalizes it with bbox, until an hour before the
+  envelope closes (24h by default, `-expires`, at least 2h). `-m` adds a
+  message, `-office` names an office, `-broadcast` pays on chain as before.
+  A recipient with no record, or no office, is paid on chain as before.
+- `reclaim`: an hour after such an envelope closes, puts the payment's coin
+  back in the pool when the chain view shows it unspent, mempool included,
+  and records a payment the recipient internalized; every chain source
+  configured must show the coin unspent. A payment whose coin was spent by
+  anything else gives back what is left of it. Without `-yes` it lists and
+  writes nothing. The payment's record is written before the envelope is
+  sealed, so a run that stops part way can still be reclaimed.
+- `grant` and `deliver` take `-office`: the delivery goes as an envelope's
+  text to the reader's office, and `open` reads that text as it reads a
+  delivery file.
+- bfinger imports bbox (v0.10.1: `send`, `boxrec`) in one file,
+  `cmd/bfinger/office.go`; `make deps-check` refuses any other importer.
+
+**Changed for users:** `pay` to a name (or to a key, with `host` set) reads
+the recipient's record first, and stops when it cannot be read, rather than
+paying around an office the owner may have named; `-broadcast` skips the read.
 
 ## 0.14.0 - 2026-12-19
 

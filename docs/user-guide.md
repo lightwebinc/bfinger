@@ -756,6 +756,29 @@ which writes each delivery for them under `~/.bfinger/deliveries/` and
 acknowledges it, then `bfinger open` on the file. A box that wants payment is
 refused, never paid.
 
+**Granting a borg group.** `bfinger grant plan borg:HALL:ORIGIN:Team
+-borg-hosts https://borg1.example.com,https://borg2.example.com` (the group by
+its name or its 32-digit id, the organization as borg prints it) reads the
+group's current key from its organization on the chain, through your own
+header source and chain view, and writes a **group release**: the store key
+sealed to that key and signed by you. Every member of the group's current
+epoch opens it with `bfinger open plan.bfg -borg-hosts ...`, which reads the
+member's own key of that epoch through borg; nobody else does. The file names
+no member and spends nothing, so hand it to the members by any means. A
+member removed later still opens releases made before the removal; grant
+again after it, and the new release is sealed to the next epoch. A key that
+cannot be confirmed on the chain stops the grant, and `-group-max-age BLOCKS`
+refuses a key older than that. The organization's own limit applies anyway,
+but an organization that never rotates on a schedule sets none: then, without
+`-group-max-age`, nothing bounds the key's age. Set `borg_hosts` to skip the
+flag. `-borg-hosts` takes one host or several (borg asks as many independent
+hosts as the organization requires). A host can withhold, which stops the
+grant with nothing sealed, but cannot roll a group back to an older epoch:
+the chain shows the state it stops at spent, and this home keeps the highest
+epoch it has seen of each group in `borg-groups.json` (a corrupt file stops
+every group grant and open until it is restored or removed). A reader older
+than group releases refuses the file as a release that does not verify.
+
 Or send it in an envelope to the reader's bbox office: add `-office OFFICE` to
 `grant` or `deliver`. The delivery travels as the envelope's text (a line
 `bfinger delivery v1`, then base64 in lines of 64, since bbox prints at most

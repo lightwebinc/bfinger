@@ -6,6 +6,7 @@ require (
 	github.com/bsv-blockchain/go-sdk v1.7.11
 	github.com/lightwebinc/bbox v0.10.1
 	github.com/lightwebinc/bcommon v0.56.1
+	github.com/lightwebinc/borg v0.15.0
 )
 
 require (
