@@ -87,8 +87,16 @@ func resolveRecipient(ctx context.Context, g *global, arg string) (*ec.PublicKey
 	if err != nil {
 		return nil, "", fmt.Errorf("resolve %s: %w", acct, err)
 	}
-	if state == certSigned {
-		return nil, "", fmt.Errorf("resolve %s: the handle certificate's revocation could not be checked, and a payment needs it: configure a node of your own (asset, or chain asset:URL), or pay the identity key directly", acct)
+	// A domain that declares a certifier and serves no certificate is
+	// the case a stripped certificate looks like, so value is not moved on
+	// it either, unless -allow-uncertified says to take the domain's word.
+	if !g.allowUncertified {
+		switch state {
+		case certSigned:
+			return nil, "", fmt.Errorf("resolve %s: the handle certificate's revocation could not be checked, and sending value needs it: configure a node of your own (asset, or chain asset:URL), give the identity key %x directly, or add -allow-uncertified to take the domain's word", acct, h.IdentityKey)
+		case certAbsent:
+			return nil, "", fmt.Errorf("resolve %s: %s declares a certifier and served no handle certificate, and sending value needs one: give the identity key %x directly (checked out of band), or add -allow-uncertified to take the domain's word", acct, acct.Domain, h.IdentityKey)
+		}
 	}
 	pub, err := guard.ParsePubKey(h.IdentityKey[:])
 	if err != nil {
@@ -106,6 +114,7 @@ func cmdPay(ctx context.Context, g *global, args []string, stdout, stderr *os.Fi
 	fs.SetOutput(stderr)
 	yes := fs.Bool("yes", false, "actually mint and send; without it nothing is sent")
 	dry := fs.Bool("dry-run", false, "build and print, send nothing")
+	fs.BoolVar(&g.allowUncertified, "allow-uncertified", false, "pay a handle whose domain declares a certifier without a checked certificate (the domain's word)")
 	positional, err := collectPositional(fs, args)
 	if err != nil {
 		return err

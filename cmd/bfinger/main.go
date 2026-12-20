@@ -179,6 +179,10 @@ type global struct {
 	// killCheck is -kill-check: ask the reader's own node whether the
 	// record's carrier was killed.
 	killCheck bool
+	// allowUncertified is pay's and grant's -allow-uncertified: send
+	// value or a store key to a handle on a certifier-declaring domain
+	// without a checked certificate.
+	allowUncertified bool
 	// spends, when set, are the reader's own spend sources in place of
 	// the configured node's. Only tests set it.
 	spends []ownSource

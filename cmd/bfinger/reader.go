@@ -770,11 +770,13 @@ func resolveAndVerify(ctx context.Context, g *global, acctArg string, stderr *os
 	// reader's own node. Before the stores, which a killed record anchors
 	// no more than a refused one.
 	if g.killCheck {
-		if err := applyKillCheck(ctx, g, lr, tracker); err != nil {
+		if err := applyKillCheck(ctx, g, lr, tracker, stderr); err != nil {
 			return nil, err
 		}
 	}
-	if res.Record != nil {
+	// A killed record's content is not reported: the kill made every copy
+	// of it invalid.
+	if res.Record != nil && res.Code != verify.RefusedKilled {
 		lr.Seq, lr.Kind = res.Record.Seq, kindName(res.Record.Kind)
 		lr.Window = [2]uint64{res.Record.NotBefore, res.Record.NotAfter}
 		lr.Body = bodyMap(res.Record.Body)
@@ -1105,6 +1107,9 @@ func cmdVerify(ctx context.Context, g *global, args []string, stdout, stderr *os
 
 // report prints the outcome and returns the exit status as an error.
 func report(g *global, lr *lookupResult, rf *readerFlags, trace bool, stdout, stderr *os.File) error {
+	if w := certWarning(lr); w != "" {
+		fmt.Fprintln(stderr, "warning:", w)
+	}
 	if g.verbose || rf.verbose || trace {
 		for _, t := range lr.trace {
 			fmt.Fprintln(stderr, "  ", t)

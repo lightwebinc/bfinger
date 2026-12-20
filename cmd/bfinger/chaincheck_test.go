@@ -17,6 +17,7 @@ import (
 	ec "github.com/bsv-blockchain/go-sdk/primitives/ec"
 	"github.com/bsv-blockchain/go-sdk/script"
 	"github.com/bsv-blockchain/go-sdk/transaction"
+	"github.com/bsv-blockchain/go-sdk/transaction/template/p2pkh"
 
 	"github.com/lightwebinc/bcommon/nodeapi"
 	"github.com/lightwebinc/bcommon/resolve"
@@ -56,9 +57,17 @@ func TestOwnSpendsAreNodesOnly(t *testing.T) {
 	}
 }
 
-// killChain is a regtest chain with two mined coinbases: one stands for a
-// funding tree, the other for a mined sweep of it.
-func killChain(t *testing.T) (*testchain.Chain, *nodeapi.Asset, string, string) {
+// killRig is a regtest chain with a mature coinbase standing for a
+// funding tree, the key that spends it, and the chain's asset API.
+type killRig struct {
+	chain   *testchain.Chain
+	node    *nodeapi.Asset
+	funding string
+	key     *ec.PrivateKey
+	addr    string
+}
+
+func newKillRig(t *testing.T) *killRig {
 	t.Helper()
 	chain := testchain.New(200)
 	srv := httptest.NewServer(chain)
@@ -71,14 +80,43 @@ func killChain(t *testing.T) (*testchain.Chain, *nodeapi.Asset, string, string) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := chain.Generate(2, addr.AddressString); err != nil {
+	if _, err := chain.Generate(1, addr.AddressString); err != nil {
 		t.Fatal(err)
 	}
-	ids := chain.Txids()
-	if len(ids) != 2 {
-		t.Fatalf("%d transactions, want 2 coinbases", len(ids))
+	funding := chain.Txids()[0]
+	if _, err := chain.Generate(testchain.Maturity, addr.AddressString); err != nil {
+		t.Fatal(err)
 	}
-	return chain, &nodeapi.Asset{Base: srv.URL}, ids[0], ids[1]
+	return &killRig{chain: chain, node: &nodeapi.Asset{Base: srv.URL}, funding: funding, key: k, addr: addr.AddressString}
+}
+
+// sweep spends the funding output, as the owner's kill does, and mines it
+// unless hold.
+func (r *killRig) sweep(t *testing.T, hold bool) string {
+	t.Helper()
+	src := r.chain.Tx(r.funding)
+	tx := transaction.NewTransaction()
+	un, err := p2pkh.Unlock(r.key, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx.AddInputFromTx(src, 0, un)
+	a, _ := script.NewAddressFromString(r.addr)
+	lock, _ := p2pkh.Lock(a)
+	tx.AddOutput(&transaction.TransactionOutput{Satoshis: src.Outputs[0].Satoshis - 1000, LockingScript: lock})
+	if err := tx.Sign(); err != nil {
+		t.Fatal(err)
+	}
+	r.chain.SetHold(hold)
+	if err := r.chain.Send(tx); err != nil {
+		t.Fatal(err)
+	}
+	if !hold {
+		if _, err := r.chain.Generate(1, r.addr); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return tx.TxID().String()
 }
 
 // carrierOf is a carrier's shape for the check: one input, spending vout 0
@@ -95,66 +133,98 @@ func carrierOf(t *testing.T, funding string) *transaction.Transaction {
 	return tx
 }
 
+// forged serves another transaction's proof for every txid asked.
+type forged struct {
+	*nodeapi.Asset
+	proofOf string
+}
+
+func (f forged) Proof(ctx context.Context, _ string) (*transaction.MerklePath, uint32, error) {
+	return f.Asset.Proof(ctx, f.proofOf)
+}
+
 func TestCheckKill(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("unspent", func(t *testing.T) {
-		chain, node, funding, _ := killChain(t)
-		v, err := checkKill(ctx, []ownSource{node}, chain, carrierOf(t, funding))
+		r := newKillRig(t)
+		v, err := checkKill(ctx, []ownSource{r.node}, r.chain, carrierOf(t, r.funding))
 		if err != nil || v.Killed || v.Spender != "" || !strings.Contains(v.Detail, "unspent") {
 			t.Fatalf("%+v %v", v, err)
 		}
 	})
 	t.Run("swept and mined", func(t *testing.T) {
-		chain, node, funding, sweep := killChain(t)
-		chain.SpendElsewhere(funding, 0, sweep)
-		v, err := checkKill(ctx, []ownSource{node}, chain, carrierOf(t, funding))
+		r := newKillRig(t)
+		sweep := r.sweep(t, false)
+		v, err := checkKill(ctx, []ownSource{r.node}, r.chain, carrierOf(t, r.funding))
 		if err != nil || !v.Killed || v.Spender != sweep || !strings.Contains(v.Detail, "swept by "+sweep) {
 			t.Fatalf("%+v %v", v, err)
 		}
 	})
 	t.Run("spent by the carrier itself", func(t *testing.T) {
-		chain, node, funding, _ := killChain(t)
-		c := carrierOf(t, funding)
-		chain.SpendElsewhere(funding, 0, c.TxID().String())
-		v, err := checkKill(ctx, []ownSource{node}, chain, c)
+		r := newKillRig(t)
+		c := carrierOf(t, r.funding)
+		r.chain.SpendElsewhere(r.funding, 0, c.TxID().String())
+		v, err := checkKill(ctx, []ownSource{r.node}, r.chain, c)
 		if err != nil || v.Killed {
 			t.Fatalf("%+v %v", v, err)
 		}
 	})
 	t.Run("spent, not mined", func(t *testing.T) {
-		chain, node, funding, _ := killChain(t)
-		chain.SpendElsewhere(funding, 0, strings.Repeat("ab", 32))
-		v, err := checkKill(ctx, []ownSource{node}, chain, carrierOf(t, funding))
-		if err != nil || v.Killed || !strings.Contains(v.Detail, "not final") {
+		r := newKillRig(t)
+		r.sweep(t, true)
+		v, err := checkKill(ctx, []ownSource{r.node}, r.chain, carrierOf(t, r.funding))
+		if err != nil || v.Killed || !v.Pending || !strings.Contains(v.Detail, "not final") {
 			t.Fatalf("%+v %v", v, err)
 		}
 	})
+	t.Run("a named spender that does not spend it", func(t *testing.T) {
+		r := newKillRig(t)
+		other := ""
+		for _, id := range r.chain.Txids() {
+			if id != r.funding {
+				other = id
+				break
+			}
+		}
+		r.chain.SpendElsewhere(r.funding, 0, other) // a mined coinbase
+		v, err := checkKill(ctx, []ownSource{r.node}, r.chain, carrierOf(t, r.funding))
+		if err == nil || v.Killed || !strings.Contains(err.Error(), "does not spend it") {
+			t.Fatalf("%+v %v", v, err)
+		}
+		r.chain.SpendElsewhere(r.funding, 0, strings.Repeat("ab", 32)) // unknown to the node
+		if _, err := checkKill(ctx, []ownSource{r.node}, r.chain, carrierOf(t, r.funding)); err == nil || !strings.Contains(err.Error(), "could not be fetched") {
+			t.Fatalf("%v", err)
+		}
+	})
 	t.Run("one node down, another names the sweep", func(t *testing.T) {
-		chain, node, funding, sweep := killChain(t)
-		chain.SpendElsewhere(funding, 0, sweep)
+		r := newKillRig(t)
+		r.sweep(t, false)
 		down := &nodeapi.Asset{Base: "http://127.0.0.1:1"}
-		v, err := checkKill(ctx, []ownSource{down, node}, chain, carrierOf(t, funding))
+		v, err := checkKill(ctx, []ownSource{down, r.node}, r.chain, carrierOf(t, r.funding))
 		if err != nil || !v.Killed {
 			t.Fatalf("%+v %v", v, err)
 		}
 	})
 	t.Run("no node answers", func(t *testing.T) {
-		chain, _, funding, _ := killChain(t)
+		r := newKillRig(t)
 		down := &nodeapi.Asset{Base: "http://127.0.0.1:1"}
-		if _, err := checkKill(ctx, []ownSource{down}, chain, carrierOf(t, funding)); err == nil || !strings.Contains(err.Error(), "no node could answer") {
+		if _, err := checkKill(ctx, []ownSource{down}, r.chain, carrierOf(t, r.funding)); err == nil || !strings.Contains(err.Error(), "no node could answer") {
 			t.Fatalf("%v", err)
 		}
-		if _, err := checkKill(ctx, nil, chain, carrierOf(t, funding)); err == nil || !strings.Contains(err.Error(), "no node of your own") {
+		if _, err := checkKill(ctx, nil, r.chain, carrierOf(t, r.funding)); err == nil || !strings.Contains(err.Error(), "no node of your own") {
 			t.Fatalf("%v", err)
 		}
 	})
-	t.Run("a proof the headers do not hold", func(t *testing.T) {
-		chain, node, funding, sweep := killChain(t)
-		chain.SpendElsewhere(funding, 0, sweep)
-		other := testchain.New(200)
-		if _, err := checkKill(ctx, []ownSource{node}, other, carrierOf(t, funding)); err == nil || !strings.Contains(err.Error(), "could not be checked") {
-			t.Fatalf("%v", err)
+	t.Run("a forged proof", func(t *testing.T) {
+		// The sweep is real; the proof served for it is another mined
+		// transaction's, which the reader's headers hold.
+		r := newKillRig(t)
+		r.sweep(t, false)
+		f := forged{Asset: r.node, proofOf: r.funding}
+		v, err := checkKill(ctx, []ownSource{f}, r.chain, carrierOf(t, r.funding))
+		if !errors.Is(err, nodeapi.ErrProofRefused) || v.Killed {
+			t.Fatalf("%+v %v", v, err)
 		}
 	})
 }
@@ -191,7 +261,8 @@ func TestKillCheckCatchesAHostThatIgnoresTheKill(t *testing.T) {
 		t.Fatalf("without the check: exit %d %+v", code, lr)
 	}
 	code, lr = e.lookupJSON("-kill-check")
-	if code != 1 || lr.Code != verify.RefusedKilled || !strings.Contains(lr.Reason, "swept by") || lr.Stores != nil {
+	if code != 1 || lr.Code != verify.RefusedKilled || !strings.Contains(lr.Reason, "swept by") || lr.Stores != nil ||
+		lr.Body != nil || lr.Successor != "" || lr.Refs != nil || lr.Seq != 0 || lr.Kind != "" {
 		t.Fatalf("with the check: exit %d %+v", code, lr)
 	}
 }
@@ -238,16 +309,19 @@ const (
 	brc169Cert      = `{"type":"XgCFdUfxEcI+3xtDjsIuSAjMl5EwzCUjsQc45ds1lC8=","serialNumber":"JMNxKTvlkhOO88EJZRgnpTKL78dC1XwxQ9REUysjy08=","subject":"0359c5f3bfe249f6c0ca99d0e9cc1517da51a511f3d04f18e47a5d7ae55f04008c","certifier":"0371f0ec5992a9d38e09fe528e367890969c66eaebdb01b4d35a2fc0d61251b3f9","revocationOutpoint":{"txid":"2b09f724127b5213ead87842deade00ef6cb1a834c951d1612e162f5891fb3cb","vout":0},"fields":{"domain":"bGt1cC5uZXQ=","handle":"ZGVnZ2Vu"},"signature":"30450221008becb25058954be7cf6f8c46d3a0411a85a9aed55ef90466651fc75374e2bdcf02205a232796a1c2dd0bd7096428a5e6fb766eee404f441a93a261986486ba3b553c"}`
 )
 
-// fixedSpend is a node with one answer for every outpoint.
+// fixedSpend is a node with one answer for every outpoint. The
+// certificate check asks spends only: the proof and transaction methods
+// are ownSource's, and answer nothing.
 type fixedSpend struct {
 	by  string
 	err error
 }
 
 func (f fixedSpend) Spender(context.Context, string, uint32) (string, error) { return f.by, f.err }
-func (f fixedSpend) Proof(context.Context, string) (*transaction.MerklePath, uint32, error) {
-	return nil, 0, nodeapi.ErrNotMined
+func (fixedSpend) Proof(context.Context, string) (*transaction.MerklePath, uint32, error) {
+	return nil, 0, errors.New("not asked")
 }
+func (fixedSpend) TxRaw(context.Context, string) ([]byte, error) { return nil, errors.New("not asked") }
 
 func TestCheckCertificateRevocation(t *testing.T) {
 	ctx := context.Background()
@@ -325,5 +399,43 @@ func TestRevokedCertificateRefusesTheName(t *testing.T) {
 	g.spends = []ownSource{fixedSpend{}}
 	if pub, _, err := resolveRecipient(context.Background(), g, "deggen@lkup.net"); err != nil || hex.EncodeToString(pub.Compressed()) != brc169Subject {
 		t.Fatalf("pay with a node: %v", err)
+	}
+}
+
+// A domain that declares a certifier and serves no certificate (or {} or
+// null) is what a stripped certificate looks like: pay and grant refuse
+// it unless -allow-uncertified takes the domain's word. A read keeps
+// accepting it, with a warning.
+func TestStrippedCertificateRefusesPay(t *testing.T) {
+	manifest := fmt.Sprintf(`{"metanet":{"trust":{"name":"LkUp","publicKey":%q},"handles":{"version":"1.0"}}}`, brc169Certifier)
+	for _, cert := range []string{``, `,"certificate":{}`, `,"certificate":null`} {
+		resolved := fmt.Sprintf(`{"metanetHandles":"1.0","handle":"deggen","domain":"lkup.net","identityKey":%q%s,"ttl":60,"revoked":false}`, brc169Subject, cert)
+		dc := discovery(t, map[string]http.HandlerFunc{
+			"/manifest.json":                       says(manifest),
+			"/.well-known/metanet-handles/resolve": says(resolved),
+		})
+		tr := dc.Transport.(*http.Transport)
+		tr.TLSClientConfig = tr.TLSClientConfig.Clone()
+		tr.TLSClientConfig.ServerName = "example.com"
+		cfg := config.Defaults()
+		cfg.Timeout = 5 * time.Second
+		g := &global{cfg: cfg, discovery: dc, spends: []ownSource{fixedSpend{}}}
+		_, _, err := resolveRecipient(context.Background(), g, "deggen@lkup.net")
+		if err == nil || !strings.Contains(err.Error(), "served no handle certificate") || !strings.Contains(err.Error(), brc169Subject) || !strings.Contains(err.Error(), "-allow-uncertified") {
+			t.Fatalf("certificate %q: %v", cert, err)
+		}
+		g.allowUncertified = true
+		if pub, _, err := resolveRecipient(context.Background(), g, "deggen@lkup.net"); err != nil || hex.EncodeToString(pub.Compressed()) != brc169Subject {
+			t.Fatalf("certificate %q, -allow-uncertified: %v", cert, err)
+		}
+	}
+	if w := certWarning(&lookupResult{Acct: "a@b.example", Certificate: certAbsent}); !strings.Contains(w, "served no handle certificate") {
+		t.Fatal(w)
+	}
+	if w := certWarning(&lookupResult{Acct: "a@b.example", Certificate: certSigned}); !strings.Contains(w, "revocation was not checked") {
+		t.Fatal(w)
+	}
+	if certWarning(&lookupResult{Certificate: certChecked}) != "" || certWarning(&lookupResult{Certificate: certNone}) != "" {
+		t.Fatal("a warning for a checked certificate or no certifier")
 	}
 }

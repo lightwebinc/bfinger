@@ -267,8 +267,10 @@ host to have honored it adds `-kill-check`: your own node (`asset`, or the
 `asset:` entries of `chain`; never a public index, since the question names
 whose record you are reading) is asked whether the carrier's funding output
 was spent by a mined transaction other than the carrier. That is the owner's
-kill, `REFUSED-KILLED`. A spend not mined yet is noted in the `-v` trace and
-does not refuse, and a node that cannot answer is a transport failure (exit
+kill, `REFUSED-KILLED`, and the record's content is not reported. The
+spender is fetched and must spend that output, and its proof must verify
+against your headers. A spend not mined yet prints a warning on standard
+error and does not refuse, and a node that cannot answer is a transport failure (exit
 2). With no node configured, `-kill-check` is a usage error.
 
 ### The refusal vocabulary
@@ -851,8 +853,16 @@ publish; without it, readers use your key and `-host`. What a reader checks:
   `{}`) is read as before, the domain's word, and `-json` says
   `"certificate": "absent"`; `"none"` is a domain with no certifier,
   `"signed"` a certificate whose revocation no node of yours answered, and
-  `"verified"` all five checks. `pay` refuses a `signed` certificate: a
-  payment needs the revocation checked.
+  `"verified"` all five checks. A lookup prints a one-line warning on
+  standard error for `absent` and `signed`.
+- **Sending value or a store key.** `pay` and `grant` to a handle on a
+  domain that declares a certifier need its certificate checked whole:
+  `absent` (no certificate, which is what a stripped one looks like) and
+  `signed` are refused, naming the identity key, which you can give
+  directly once you have checked it out of band. `-allow-uncertified` takes
+  the domain's word for one run. A domain that issues no certificates yet,
+  such as one that only declares its certifier, is refused this way by
+  default.
 
 ## 10. Payments
 

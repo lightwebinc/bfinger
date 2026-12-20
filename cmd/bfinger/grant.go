@@ -120,6 +120,7 @@ func cmdGrant(ctx context.Context, g *global, args []string, stdout, stderr *os.
 	box := fs.String("messagebox", g.cfg.MessageBox, "also send the delivery to the reader's box on this BRC-33 message box server")
 	yes := fs.Bool("yes", false, "mine the delivery's anchor and write the delivery; without it nothing is sent")
 	readerData := fs.String("reader-data", "", "what to commit to about the reader in the anchor, kept here with its salt, never on chain")
+	fs.BoolVar(&g.allowUncertified, "allow-uncertified", false, "grant a handle whose domain declares a certifier without a checked certificate (the domain's word)")
 	pos, err := collectPositional(fs, args)
 	if err != nil {
 		return err

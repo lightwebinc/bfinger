@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/bsv-blockchain/go-sdk/transaction"
 	"github.com/bsv-blockchain/go-sdk/transaction/chaintracker"
 
+	"github.com/lightwebinc/bcommon/guard"
 	"github.com/lightwebinc/bcommon/nodeapi"
 	"github.com/lightwebinc/bcommon/resolve"
 	"github.com/lightwebinc/bfinger/internal/reader/verify"
@@ -19,6 +21,7 @@ import (
 type ownSource interface {
 	nodeapi.SpendSource
 	nodeapi.ProofSource
+	nodeapi.TxSource
 }
 
 // ownSpends are the reader's own spend sources: the node the asset key
@@ -110,8 +113,10 @@ func (g *global) checkCertificate(ctx context.Context, h *resolve.Handle, m *res
 type killVerdict struct {
 	// Killed is a spend by another transaction, mined: final.
 	Killed bool
-	// Spender is that transaction, mined or not.
+	// Spender is that transaction, mined or not; Pending is one not mined
+	// yet.
 	Spender string
+	Pending bool
 	// Height is the block the spender mined in, when Killed.
 	Height uint32
 	// Detail is one line for the trace.
@@ -123,10 +128,10 @@ type killVerdict struct {
 // whether that transaction is mined: the owner's kill sweep, final
 // (committed-record.md section 3). A carrier is never mined, so any mined
 // spender is the sweep. Every source is asked; a mined spend named by any
-// of them is a kill. The spender's proof is checked against the reader's
-// own headers before it counts. An error means no source could answer: the
-// reader asked for the check and it could not be made, which is not a
-// verdict.
+// of them is a kill. Before it counts, the spender itself is fetched from
+// the source that named it and must hash to its txid and spend the funding
+// output, and its proof is checked against the reader's own headers. An
+// error means the check could not be made, which is not a verdict.
 func checkKill(ctx context.Context, sources []ownSource, headers chaintracker.ChainTracker, carrier *transaction.Transaction) (killVerdict, error) {
 	var v killVerdict
 	if carrier == nil || len(carrier.Inputs) != 1 || carrier.Inputs[0].SourceTXID == nil {
@@ -136,7 +141,8 @@ func checkKill(ctx context.Context, sources []ownSource, headers chaintracker.Ch
 	op := fmt.Sprintf("%s.%d", in.SourceTXID, in.SourceTxOutIndex)
 	self := carrier.TxID().String()
 	answered := false
-	var why, unsure []string
+	var why []string
+	var unsure []error
 	for _, s := range sources {
 		by, err := s.Spender(ctx, in.SourceTXID.String(), in.SourceTxOutIndex)
 		switch {
@@ -148,23 +154,28 @@ func checkKill(ctx context.Context, sources []ownSource, headers chaintracker.Ch
 			continue
 		}
 		answered = true
+		if err := spends(ctx, s, by, in); err != nil {
+			unsure = append(unsure, fmt.Errorf("%s named %s as its spender: %w", op, by, err))
+			continue
+		}
 		v.Spender = by
 		_, height, err := nodeapi.Checked{Source: s, Headers: headers}.Proof(ctx, by)
 		switch {
 		case err == nil:
-			v.Killed, v.Height = true, height
+			v.Killed, v.Pending, v.Height = true, false, height
 			v.Detail = fmt.Sprintf("funding output %s swept by %s, mined at height %d", op, by, height)
 			return v, nil
 		case errors.Is(err, nodeapi.ErrNotMined):
+			v.Pending = true
 			v.Detail = fmt.Sprintf("funding output %s spent by %s, not mined yet: not final", op, by)
 		default:
-			unsure = append(unsure, fmt.Sprintf("%s spent by %s, whose proof could not be checked: %v", op, by, err))
+			unsure = append(unsure, fmt.Errorf("%s spent by %s, whose proof could not be checked: %w", op, by, err))
 		}
 	}
 	if len(unsure) > 0 {
-		// A spend was named and whether it is final could not be told:
-		// neither a kill nor a clean answer.
-		return v, fmt.Errorf("kill check: %s", strings.Join(unsure, "; "))
+		// A spend was named and whether it is real and final could not be
+		// told: neither a kill nor a clean answer.
+		return v, fmt.Errorf("kill check: %w", errors.Join(unsure...))
 	}
 	if !answered {
 		if len(why) == 0 {
@@ -178,12 +189,41 @@ func checkKill(ctx context.Context, sources []ownSource, headers chaintracker.Ch
 	return v, nil
 }
 
+// spends checks that the transaction a source named as a spender is one:
+// fetched from that source, it hashes to txid and one of its inputs spends
+// the outpoint in spends.
+func spends(ctx context.Context, s ownSource, txid string, in *transaction.TransactionInput) error {
+	raw, err := s.TxRaw(ctx, txid)
+	if err != nil {
+		return fmt.Errorf("the spender could not be fetched: %w", err)
+	}
+	tx, err := guard.ParseTransaction(raw, guard.DefaultBound)
+	if err != nil {
+		return fmt.Errorf("the spender does not parse: %w", err)
+	}
+	if !strings.EqualFold(tx.TxID().String(), txid) {
+		return fmt.Errorf("the transaction served hashes to %s", tx.TxID())
+	}
+	for _, x := range tx.Inputs {
+		if x.SourceTXID != nil && x.SourceTXID.Equal(*in.SourceTXID) && x.SourceTxOutIndex == in.SourceTxOutIndex {
+			return nil
+		}
+	}
+	return errors.New("the spender does not spend it")
+}
+
 // applyKillCheck runs checkKill for a verified record and turns a final
-// sweep into REFUSED-KILLED, on the result the pin is written from too.
-func applyKillCheck(ctx context.Context, g *global, lr *lookupResult, headers chaintracker.ChainTracker) error {
+// sweep into REFUSED-KILLED, on the result the pin is written from too. A
+// spend not mined yet is a step and, when stderr is given, a warning.
+func applyKillCheck(ctx context.Context, g *global, lr *lookupResult, headers chaintracker.ChainTracker, stderr *os.File) error {
 	res := lr.res
-	if res == nil || !res.Code.OK() || res.Carrier == nil {
+	if res == nil || !res.Code.OK() {
 		return nil
+	}
+	if res.Carrier == nil {
+		// A verified record always has its carrier; one without is a
+		// check that was asked for and could not be made.
+		return errors.New("kill check: the verified record has no carrier to check")
 	}
 	v, err := checkKill(ctx, g.ownSpends(), headers, res.Carrier.Tx)
 	if err != nil {
@@ -192,6 +232,9 @@ func applyKillCheck(ctx context.Context, g *global, lr *lookupResult, headers ch
 	if !v.Killed {
 		res.Steps = append(res.Steps, verify.Step{Name: "kill", OK: true, Detail: v.Detail})
 		lr.Steps = res.Steps
+		if v.Pending && stderr != nil {
+			fmt.Fprintf(stderr, "warning: %s; once it mines the record is killed\n", v.Detail)
+		}
 		return nil
 	}
 	res.Code, res.Reason = verify.RefusedKilled, v.Detail
@@ -213,4 +256,17 @@ func certTrace(state string) string {
 		return "verified: signed by the domain's certifier and not revoked"
 	}
 	return state
+}
+
+// certWarning is the one line a lookup prints on standard error when the
+// domain declares a certifier and the key it answered is not backed by a
+// fully checked certificate: absent, or revocation not checked.
+func certWarning(lr *lookupResult) string {
+	switch lr.Certificate {
+	case certAbsent:
+		return lr.Acct + ": the domain declares a certifier and served no handle certificate; the key is the domain's word"
+	case certSigned:
+		return lr.Acct + ": the handle certificate's revocation was not checked (configure asset, or chain asset:URL)"
+	}
+	return ""
 }
