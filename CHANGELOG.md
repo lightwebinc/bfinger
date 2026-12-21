@@ -3,6 +3,13 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org);
 until 1.0, a minor release may change the configuration.
 
+## 0.16.2 - 2026-12-21
+
+### Fixed
+
+- Pins bbox v0.13.0 and borg v0.16.0, the versions overlay-engine pins; 0.16.1 has
+  no release (its pin check failed). Carries 0.16.1's changes.
+
 ## 0.16.1 - 2026-12-21
 
 ### Fixed
