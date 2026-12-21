@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -22,7 +23,9 @@ import (
 	"time"
 
 	"github.com/lightwebinc/bcommon/feepolicy"
+	"github.com/lightwebinc/bcommon/jsonwallet"
 	"github.com/lightwebinc/bcommon/mint"
+	"github.com/lightwebinc/bcommon/wirewallet"
 )
 
 // Config is the resolved settings.
@@ -98,7 +101,8 @@ type Config struct {
 	// Wallet is "embedded" (bfinger's own key and coin) or "wire" (a BRC-100
 	// wallet reached over the wallet wire at WalletURL).
 	Wallet string
-	// WalletURL is the wire wallet's base URL. Loopback only.
+	// WalletURL is the wallet's base URL, loopback only: http:// for the
+	// wallet wire, json+http:// for a desktop wallet's JSON interface.
 	WalletURL string
 	// Funding is "home" (fees come from the coin in this home, and bfinger
 	// settles) or "wallet" (the wire wallet funds, signs and broadcasts
@@ -337,6 +341,18 @@ func (c Config) apply(vals map[string]string) (Config, error) {
 			}
 			c.Wallet = v
 		case "wallet_url":
+			// http (the wallet wire) or json+http (a desktop wallet's
+			// JSON interface), loopback only.
+			// No userinfo: a name or secret in the URL is refused here,
+			// not first at dial. auth+https (a gated remote wallet) is
+			// not taken yet.
+			bare := strings.TrimPrefix(v, jsonwallet.Scheme)
+			if err := wirewallet.CheckURL(bare); err != nil {
+				return c, fmt.Errorf("config: wallet_url: %w", err)
+			}
+			if u, err := url.Parse(bare); err != nil || u.User != nil {
+				return c, fmt.Errorf("config: wallet_url: no user information allowed")
+			}
 			c.WalletURL = v
 		case "funding":
 			if v != "home" && v != "wallet" {

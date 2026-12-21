@@ -3,6 +3,20 @@
 All notable changes. Versions follow [semantic versioning](https://semver.org);
 until 1.0, a minor release may change the configuration.
 
+## 0.16.1 - 2026-12-21
+
+### Fixed
+
+- `wallet = wire` takes a desktop wallet's JSON interface
+  (`wallet_url = json+http://127.0.0.1:3321`, BSV Desktop) as well as the
+  wallet wire (`http://`), as bbox, blogs, bsecret and bstore do (bcommon
+  `jsonwallet.Open`). When the configuration loads, `wallet_url` must be
+  `http://` or `json+http://` (once) to a loopback host, with no user
+  information in it; anything else is refused there, not first at dial.
+  `auth+https://` (a remote wallet behind its gate) is intentionally not
+  accepted yet.
+- bcommon v0.60.0.
+
 ## 0.16.0 - 2026-12-20
 
 ### Added

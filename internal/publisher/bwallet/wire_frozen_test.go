@@ -146,7 +146,7 @@ func TestWireTextsAreFrozen(t *testing.T) {
 	ctx := context.Background()
 
 	// The URL check, directly and through Dial.
-	const notLoopback = "wirewallet: the wallet URL must be loopback; tunnel a remote wallet rather than exposing it"
+	const notLoopback = "wirewallet: the wallet URL must be loopback; reach a remote wallet through its gate (auth+https) or a tunnel"
 	if wirewallet.ErrNotLoopback.Error() != notLoopback {
 		t.Errorf("ErrNotLoopback says %q, pinned %q", wirewallet.ErrNotLoopback.Error(), notLoopback)
 	}

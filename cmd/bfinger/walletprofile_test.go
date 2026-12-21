@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -137,4 +139,46 @@ type refusingKeys struct{ wallet.Interface }
 
 func (refusingKeys) GetPublicKey(context.Context, wallet.GetPublicKeyArgs, string) (*wallet.GetPublicKeyResult, error) {
 	return nil, errors.New("refused by the test")
+}
+
+// A wire home over a desktop wallet's JSON interface (json+http://): the
+// signer dials it and publishes under the identity key the wallet answers.
+func TestWireSignerOverJSONWallet(t *testing.T) {
+	ctx := context.Background()
+	served, err := bwallet.Create(filepath.Join(t.TempDir(), "wallet"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/getPublicKey" {
+			http.Error(rw, `{"status":"error","description":"no such call"}`, http.StatusNotFound)
+			return
+		}
+		var args wallet.GetPublicKeyArgs
+		if err := json.NewDecoder(r.Body).Decode(&args); err != nil {
+			http.Error(rw, err.Error(), http.StatusBadRequest)
+			return
+		}
+		res, err := served.GetPublicKey(r.Context(), args, "")
+		if err != nil {
+			http.Error(rw, err.Error(), http.StatusBadRequest)
+			return
+		}
+		_ = json.NewEncoder(rw).Encode(res)
+	}))
+	defer srv.Close()
+
+	cfg := config.Defaults()
+	cfg.Home, cfg.Wallet, cfg.WalletURL = t.TempDir(), "wire", "json+"+srv.URL
+	sg, _, err := (&global{cfg: cfg}).signer(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := served.GetPublicKey(ctx, wallet.GetPublicKeyArgs{IdentityKey: true}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !sg.Identity.IsEqual(want.PublicKey) {
+		t.Fatalf("identity %x, want the JSON wallet's %x", sg.Identity.Compressed(), want.PublicKey.Compressed())
+	}
 }
