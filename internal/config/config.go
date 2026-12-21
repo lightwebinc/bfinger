@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -342,8 +343,15 @@ func (c Config) apply(vals map[string]string) (Config, error) {
 		case "wallet_url":
 			// http (the wallet wire) or json+http (a desktop wallet's
 			// JSON interface), loopback only.
-			if err := wirewallet.CheckURL(strings.TrimPrefix(v, jsonwallet.Scheme)); err != nil {
+			// No userinfo: a name or secret in the URL is refused here,
+			// not first at dial. auth+https (a gated remote wallet) is
+			// not taken yet.
+			bare := strings.TrimPrefix(v, jsonwallet.Scheme)
+			if err := wirewallet.CheckURL(bare); err != nil {
 				return c, fmt.Errorf("config: wallet_url: %w", err)
+			}
+			if u, err := url.Parse(bare); err != nil || u.User != nil {
+				return c, fmt.Errorf("config: wallet_url: no user information allowed")
 			}
 			c.WalletURL = v
 		case "funding":

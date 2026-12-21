@@ -198,12 +198,12 @@ func TestHostIDInHomeConfigRefused(t *testing.T) {
 // wallet_url takes the wallet wire and a desktop wallet's JSON interface,
 // both loopback only.
 func TestWalletURL(t *testing.T) {
-	for _, u := range []string{"http://127.0.0.1:3301", "json+http://127.0.0.1:3321"} {
+	for _, u := range []string{"http://127.0.0.1:3301", "json+http://127.0.0.1:3321", "http://localhost:3301", "json+http://[::1]:3321"} {
 		if c, err := Defaults().Apply(map[string]string{"wallet_url": u}); err != nil || c.WalletURL != u {
 			t.Fatalf("%s: %v", u, err)
 		}
 	}
-	for _, u := range []string{"http://192.0.2.10:3301", "json+http://192.0.2.10:3321", "ftp://127.0.0.1:3301"} {
+	for _, u := range []string{"http://192.0.2.10:3301", "json+http://192.0.2.10:3321", "ftp://127.0.0.1:3301", "auth+https://127.0.0.1:3301", "auth+https://wallet.example.com:3301", "json+http://user@127.0.0.1:3321", "http://user:pass@127.0.0.1:3301", "json+json+http://127.0.0.1:3321"} {
 		if _, err := Defaults().Apply(map[string]string{"wallet_url": u}); err == nil {
 			t.Fatalf("%s accepted", u)
 		}
