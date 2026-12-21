@@ -22,7 +22,9 @@ import (
 	"time"
 
 	"github.com/lightwebinc/bcommon/feepolicy"
+	"github.com/lightwebinc/bcommon/jsonwallet"
 	"github.com/lightwebinc/bcommon/mint"
+	"github.com/lightwebinc/bcommon/wirewallet"
 )
 
 // Config is the resolved settings.
@@ -98,7 +100,8 @@ type Config struct {
 	// Wallet is "embedded" (bfinger's own key and coin) or "wire" (a BRC-100
 	// wallet reached over the wallet wire at WalletURL).
 	Wallet string
-	// WalletURL is the wire wallet's base URL. Loopback only.
+	// WalletURL is the wallet's base URL, loopback only: http:// for the
+	// wallet wire, json+http:// for a desktop wallet's JSON interface.
 	WalletURL string
 	// Funding is "home" (fees come from the coin in this home, and bfinger
 	// settles) or "wallet" (the wire wallet funds, signs and broadcasts
@@ -337,6 +340,11 @@ func (c Config) apply(vals map[string]string) (Config, error) {
 			}
 			c.Wallet = v
 		case "wallet_url":
+			// http (the wallet wire) or json+http (a desktop wallet's
+			// JSON interface), loopback only.
+			if err := wirewallet.CheckURL(strings.TrimPrefix(v, jsonwallet.Scheme)); err != nil {
+				return c, fmt.Errorf("config: wallet_url: %w", err)
+			}
 			c.WalletURL = v
 		case "funding":
 			if v != "home" && v != "wallet" {

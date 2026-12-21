@@ -108,7 +108,7 @@ settlement leg and fee policy.
 | `topic` | none | `tm_finger` | the topic objects are published to, and the one `domain-docs` names in the manifest |
 | `originator` | none | `bfinger` | the BRC-100 originator string presented to a wallet |
 | `wallet` | none | `embedded` | `embedded`: bfinger's own key and coin in the home. `wire`: a BRC-100 wallet on this machine at `wallet_url` signs; coin stays in the home |
-| `wallet_url` | none | `http://127.0.0.1:3301` | the wire wallet's base URL. Loopback only: the wire carries no authentication |
+| `wallet_url` | none | `http://127.0.0.1:3301` | the wallet's base URL, loopback only (neither carries authentication): `http://` for the wallet wire, `json+http://` for a desktop wallet's JSON interface (BSV Desktop, `json+http://127.0.0.1:3321`) |
 | `funding` | none | `home` | `home`: fees come from the home's coin and bfinger settles. `wallet`: the wire wallet funds, signs and broadcasts every mined transaction; needs `wallet = wire`, a node, and `-yes` (never `-dry-run`) on every sending command |
 
 `network`, `wallet`, `funding`, `proofs`, `fund_unmined`, `private_hosts` and `fee_source`

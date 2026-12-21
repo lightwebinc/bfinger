@@ -21,6 +21,7 @@ import (
 	"github.com/lightwebinc/bcommon/feepolicy"
 	"github.com/lightwebinc/bcommon/funding"
 	"github.com/lightwebinc/bcommon/guard"
+	"github.com/lightwebinc/bcommon/jsonwallet"
 	"github.com/lightwebinc/bcommon/nodeapi"
 	"github.com/lightwebinc/bcommon/producer"
 	"github.com/lightwebinc/bcommon/publish"
@@ -154,7 +155,7 @@ func (g *global) wallet() (*bwallet.Embedded, error) {
 // before anything is built.
 func (g *global) signer(ctx context.Context) (*bwallet.Signer, *bwallet.Pool, error) {
 	if g.cfg.Wallet == "wire" {
-		w, err := wirewallet.Dial(g.cfg.Originator, g.cfg.WalletURL, g.cfg.Timeout)
+		w, err := jsonwallet.Open(g.cfg.Originator, g.cfg.WalletURL, g.cfg.Timeout)
 		if err != nil {
 			return nil, nil, err
 		}
