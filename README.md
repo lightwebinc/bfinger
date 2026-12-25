@@ -16,6 +16,8 @@ A Bitcoin-era descendant of the UNIX `finger` command. Ask what
 `user@domain` currently says about itself and get an answer that proves
 itself, instead of one you trust because of who handed it over.
 
+![An owner publishes a record, and bfinger checks the domain's key, an overlay host's answer and block headers before it says VERIFIED](docs/figures/finger.svg)
+
 ```console
 $ bfinger 1bsv@lightweb.net -yes | head -4
 1bsv@lightweb.net
@@ -39,22 +41,6 @@ point at your own node instead.
 > **The host.** The overlay host we run is [overlay-engine](https://github.com/lightwebinc/overlay-engine), the Go overlay host: it mounts this repository's Go module, `module/`, written to bcommon's `module` contract, when `OVERLAY_MODULES` names `finger` ([host/README.md](host/README.md#the-go-module)). The TypeScript host module under `host/` and the `finger-host` image, which runs it on the TypeScript reference host, are frozen: bug fixes only, and new behavior goes to the Go module.
 
 ## How it works
-
-```mermaid
-flowchart LR
-  R["bfinger (you)"] -->|"1. who is alice?"| D["example.com<br/>manifest + resolve"]
-  R -->|"2. lookup"| H["overlay hosts<br/>any replica"]
-  R -->|"3. headers"| S["header source<br/>proof of work checked"]
-  H -. record + Bitcoin proof .-> R
-  O["owner"] -->|publish| H
-  O -->|one small tx per update| B[("BSV blockchain")]
-  B -.-> S
-  %% The last node is an invisible spacer in the rightmost rank: the rendered
-  %% viewer places its zoom and pan controls over the bottom-right corner.
-  B ~~~ pad
-  pad["&nbsp;<br/>&nbsp;<br/>&nbsp;<br/>&nbsp;<br/>&nbsp;"]:::pad
-  classDef pad fill:none,stroke:none,color:transparent
-```
 
 - **The domain names the key.** `example.com` answers which identity key is
   `alice`; your copy of bfinger pins that key on first contact and refuses a

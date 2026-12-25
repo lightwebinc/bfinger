@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 400" width="960" height="400" role="img" aria-labelledby="t d" font-family="Inter, 'Segoe UI', system-ui, -apple-system, sans-serif">
+  <title id="t">bfinger: an answer about user@domain that proves itself</title>
+  <desc id="d">An owner publishes a record for an address and mines one small transaction per update. The reader asks the domain for the key and its hosts, takes the record and its proof from any overlay host, and checks them against block headers. bfinger says VERIFIED only when the signature, proof, sequence and key all pass.</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#9aa3b5"/>
+    </marker>
+    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0L10 5L0 10z" fill="#5b93f5"/>
+    </marker>
+    <style>
+      .box { fill: #14171e; stroke: #4a5366; stroke-width: 1.5; }
+      .node { fill: #0b1426; stroke: #5b93f5; stroke-width: 1.5; }
+      .key { fill: #2f6fde; }
+      .h { font-size: 15px; font-weight: 650; fill: #eef1f7; }
+      .s { font-size: 12.5px; fill: #b4bccb; }
+      .w { font-size: 15px; font-weight: 650; fill: #ffffff; }
+      .wb { font-size: 12px; font-weight: 500; fill: #ffffff; }
+      .lab { font-size: 12px; fill: #b4bccb; }
+      .line { stroke: #9aa3b5; stroke-width: 1.6; fill: none; }
+      .plane { stroke: #5b93f5; stroke-width: 2.4; fill: none; }
+    </style>
+  </defs>
+  <rect width="960" height="400" fill="#000000"/>
+
+  <!-- owner -->
+  <rect class="box" x="24" y="138" width="160" height="100" rx="12"/>
+  <text class="h" x="40" y="168">Owner</text>
+  <text class="s" x="40" y="190">publishes what</text>
+  <text class="s" x="40" y="207">alice@example.com</text>
+  <text class="s" x="40" y="224">says about itself</text>
+  <path class="line" d="M184 188H466" marker-end="url(#a)"/>
+  <text class="lab" x="200" y="180">the record, never mined</text>
+  <path class="line" d="M104 238V320H246" marker-end="url(#a)"/>
+  <text class="lab" x="116" y="262">one small transaction</text>
+  <text class="lab" x="116" y="278">per update</text>
+
+  <!-- chain -->
+  <rect class="box" x="250" y="280" width="170" height="80" rx="12"/>
+  <text class="h" x="266" y="308">BSV blockchain</text>
+  <text class="s" x="266" y="329">holds the state,</text>
+  <text class="s" x="266" y="346">not the data</text>
+  <path class="line" d="M420 320H466" marker-end="url(#a)"/>
+
+  <!-- what the reader asks -->
+  <rect class="box" x="470" y="24" width="220" height="80" rx="12"/>
+  <text class="h" x="486" y="52">The domain</text>
+  <text class="s" x="486" y="73">names alice's key and</text>
+  <text class="s" x="486" y="90">the hosts that answer for it</text>
+
+  <rect class="box" x="470" y="148" width="220" height="80" rx="12"/>
+  <text class="h" x="486" y="176">Overlay hosts</text>
+  <text class="s" x="486" y="197">any replica serves the</text>
+  <text class="s" x="486" y="214">record with its proof</text>
+
+  <rect class="box" x="470" y="280" width="220" height="80" rx="12"/>
+  <text class="h" x="486" y="308">Header source</text>
+  <text class="s" x="486" y="329">block headers, to check</text>
+  <text class="s" x="486" y="346">the proof against</text>
+
+  <!-- reader -->
+  <rect class="key" x="760" y="133" width="180" height="110" rx="12"/>
+  <text class="w" x="776" y="164">bfinger</text>
+  <text class="wb" x="776" y="187">checks signature, proof,</text>
+  <text class="wb" x="776" y="204">sequence and pinned key,</text>
+  <text class="wb" x="776" y="221">then says VERIFIED</text>
+  <path class="line" d="M690 64H850V129" marker-end="url(#a)"/>
+  <path class="line" d="M690 188H756" marker-end="url(#a)"/>
+  <path class="line" d="M690 320H850V247" marker-end="url(#a)"/>
+  <text class="lab" x="706" y="55">key and hosts</text>
+  <text class="lab" x="706" y="311">headers</text>
+
+  <text class="lab" x="24" y="390">A host that edits the record fails the check. Each update spends the one before it, so the history cannot fork.</text>
+</svg>
