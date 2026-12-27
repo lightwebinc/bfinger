@@ -31,8 +31,8 @@ vet:
 #    names, which only the files it names may import: borg, for a private
 #    store granted to a borg group (cmd/bfinger/group.go), and bbox, for a
 #    payment or a delivery in an envelope to a bbox office
-#    (cmd/bfinger/office.go), both owner rulings of 2026-12-20, so the
-#    reader's own packages stay on go-sdk and bcommon;
+#    (cmd/bfinger/office.go), so the reader's own packages stay on go-sdk
+#    and bcommon;
 #  - bcommon's own direct requirements are exactly go-sdk. They are its edges
 #    in `go mod graph` at the version selected, less what its go.mod marks
 #    indirect; a go.mod that cannot be read leaves every edge in, and fails;

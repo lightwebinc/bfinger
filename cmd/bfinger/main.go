@@ -44,6 +44,8 @@ reader flags:
                       false for verify)
   -kill-check         ask your own node whether the record was killed
                       (REFUSED-KILLED; needs asset or chain asset:URL)
+  -open FILE          read a private store with the store key its publisher
+                      handed you (repeatable)
   -watch              poll and print every change until interrupted
 
 owner commands (the sending ones spend real funds and send nothing without

@@ -1,8 +1,8 @@
 # mintprobe
 
 The measurement harness behind the committed-record design. A separate Go
-module so the repository's direct-dependency rule (go-sdk and bcommon, nothing
-else) stays true for the binary; run it from this directory:
+module so the repository's direct-dependency rule (go-sdk and bcommon, with
+bbox and borg each held to one file) stays true for the binary; run it from this directory:
 
 ```
 GOWORK=off go run .            # mint matrix, delegate mint, new shapes

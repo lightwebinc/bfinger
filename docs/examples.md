@@ -142,7 +142,8 @@ bfinger: headers: bad header source: "bridge.example.com": not an http or https 
 ## Where flags go
 
 Global flags (`-config`, `-home`, `-host`, `-header-url`, `-known-keys`,
-`-quorum`, `-timeout`, `-version`) go before the address or command. Reader
+`-quorum`, `-timeout`, `-version` and the rest of
+[the list](configuration.md#global-flags)) go before the address or command. Reader
 flags work on either side of the address, and before `verify`:
 
 ```console
@@ -162,7 +163,8 @@ equals `bfinger keys trust -key <hex> alice@example.com`.
 **Help.** `-h`, `-help` and `--help` print the usage and exit `0` on every
 command, doing nothing else (`bfinger init -h` creates no identity). Bare
 `help` is a help request only at the top level and for `keys` (and its
-subcommands), `init`, `receive`, `doctor` and `serve-wallet`; elsewhere it is
+subcommands), `init`, `receive`, `reclaim`, `doctor`, `serve-wallet`, `grant`,
+`deliver`, `open`, `inbox` and `link`; elsewhere it is
 an argument (`bfinger status help` sets the status to `help`) or a stray word
 refused at exit `2` (`fund help`, `publish help`). `bfinger -h`
 and `bfinger help` are answered before the config file is read; a
@@ -258,7 +260,7 @@ $ bfinger -json alice@example.com
 | Field | Present when | Meaning |
 | --- | --- | --- |
 | `acct` | always | the address as parsed: lower-cased, `acct:` and a leading `@` stripped, any `+tag` removed; for a lookup by key, the lower-cased hex |
-| `code` | always | `VERIFIED`, `VERIFIED-UNMINED`, `RECORD-PENDING`, `NO-TOKEN`, `REFUSED-DECODE`, `REFUSED-KEY-DERIVE`, `REFUSED-SIG`, `REFUSED-KEY`, `REFUSED-SEQ`, `REFUSED-FORK`, `REFUSED-EXPIRED`, `REFUSED-BUMP`, `REFUSED-COMMIT`, `REFUSED-WITNESS`, `REFUSED-MINEABLE`, `REFUSED-RETIRED` |
+| `code` | always | `VERIFIED`, `VERIFIED-UNMINED`, `RECORD-PENDING`, `NO-TOKEN`, `REFUSED-DECODE`, `REFUSED-KEY-DERIVE`, `REFUSED-SIG`, `REFUSED-UNLOCKING`, `REFUSED-KEY`, `REFUSED-SEQ`, `REFUSED-FORK`, `REFUSED-EXPIRED`, `REFUSED-BUMP`, `REFUSED-COMMIT`, `REFUSED-WITNESS`, `REFUSED-MINEABLE`, `REFUSED-RETIRED`, and with `-kill-check` `REFUSED-KILLED` |
 | `reason` | anything but a pass | the prose behind the code |
 | `identityKey`, `fingerprint` | once a key is known | before the record decodes, the key the domain resolved, not one the record proved |
 | `pinned` | a pass | the pin's first-contact date, plus ` (first contact)` or ` (rotated today)` when this run wrote it |
@@ -272,6 +274,8 @@ $ bfinger -json alice@example.com
 | `refs` | the record commits to sub-stores | per store: `count`, `head` when linked, `name`, `root` |
 | `stores` | the record links stores | per store as read: `name`, its own `code` (a failed store does not fail the record; `UNSUPPORTED` means this build lacks the feature), `reason`, `count`, `carrierTxid` for one member or `manifestTxid` and `memberTxids`, `body` |
 | `links` | a `links` store verified | per link: `rel`, `member`, `unit`, `state` (`two-sided`, `one-sided` or `unchecked`), `reason` when not two-sided |
+| `linksNote` | a store named `links` shows no links | why, for example that the store is private |
+| `certificate` | the address was a name, not a key | the handle certificate's state: `none`, `absent`, `signed` or `verified` ([user guide](user-guide.md#9-being-findable)) |
 | `steps` | verification ran | the trace of example 6, one `{"Name", "OK", "Detail"}` per step (capitalized, unlike every other field) |
 
 A `REFUSED-FORK` is decided before verification: only `acct`, `code`,
@@ -1034,9 +1038,25 @@ transaction hex is printed and nothing sent. The amount is checked first, so
 reversed arguments fail the same way (exit `2`): `pay: satoshis must be a
 positive integer`. The recipient is resolved before the node is checked.
 
-The notice, `payments/<txid>.json` (mode `0600`), goes to the recipient by
-whatever channel the two parties have (a BRC-33 messagebox would carry it;
-none is built):
+When the recipient's record names a bbox office (`-set office=OFFICE` on
+their side), `pay` sends the payment inside an envelope to that office and
+does not broadcast it; `-office OFFICE` names one yourself, `-broadcast` pays
+on chain regardless, and `bfinger reclaim -yes` puts back the coin of a
+payment that was not taken
+([user guide](user-guide.md#10-payments)):
+
+```console
+$ bfinger pay bob@example.org 1000 -m "for lunch" -yes
+paid 1000 sat to bob@example.org inside an envelope to office OFFICE
+  envelope <envelope id>
+  payment  5555555555555555555555555555555555555555555555555555555555555555 (not broadcast: the recipient internalizes it before 2026-09-25T13:12:03Z)
+  reclaim  after 2026-09-25T15:12:03Z, if it is not taken: bfinger reclaim -yes
+  record   /home/alice/.bfinger/payments/5555555555555555555555555555555555555555555555555555555555555555.json
+```
+
+For a payment on chain, the notice, `payments/<txid>.json` (mode `0600`),
+goes to the recipient by whatever channel the two parties have (a BRC-33
+messagebox would carry it; none is built):
 
 ```json
 {
@@ -1142,13 +1162,15 @@ example 31 works with `docker run` in place of `bfinger`. A host directory or
 another mount path needs [the user guide's steps](user-guide.md#running-in-a-container),
 because the command runs as uid 65532.
 
-**Running a host.** `ghcr.io/lightwebinc/finger-host` is the reference
-overlay host with `tm_finger` and `ls_finger` built in (same platforms).
-[self-host.md](self-host.md) runs it with MySQL and Caddy (TLS and handle
-resolution) from one compose file, `HOST=finger.example.com docker compose up
--d`. A host needs no multicast network: on its own it is a complete
-deployment, its `/submit` is the facade (example 26), and it catches up from
-another host with GASP. Loading the modules into a host run another way is in
+**Running a host.** `ghcr.io/lightwebinc/finger-host:<version>-engine` is
+the Go host: overlay-engine with the finger module (`tm_finger`,
+`ls_finger`) and the header daemon bheaderd, no database (same platforms).
+[self-host.md](self-host.md) runs it with Caddy (TLS and handle resolution)
+from `deploy/engine/compose.yaml`. The image without `-engine` is the frozen
+TypeScript host, which the release's `compose.yaml` runs with MySQL
+(`HOST=finger.example.com docker compose up -d`). A host needs no multicast
+network: on its own it is a complete deployment, its `/submit` is the facade
+(example 26), and it catches up from another host with GASP. Loading the modules into a host run another way is in
 [host/README.md](../host/README.md#deploying).
 
 ---
@@ -1161,31 +1183,37 @@ sends nothing without `-yes`. Global flags and every configuration key are in
 
 | Command | Flags (example) | Spends |
 | --- | --- | --- |
-| `bfinger <acct\|key>` | `-l` (2), `-json` (3), `-field` (4), `-v` (6), `-yes` (1), `-accept-unmined` (8), `-watch -interval -once` (9), `-ansi -ascii` (10), `-kill-check` | no; writes the pin store |
+| `bfinger <acct\|key>` | `-l` (2), `-json` (3), `-field` (4), `-v` (6), `-yes` (1), `-accept-unmined` (8), `-watch -interval -once` (9), `-ansi -ascii` (10), `-open` (21), `-kill-check` | no; writes the pin store |
 | `bfinger verify <acct>` | the same, except `-watch` | no |
 | `bfinger keys list \| forget <acct>` | `forget -all` (13) | no |
 | `bfinger keys trust <acct>` | `-key` required, `-fingerprint`, `-force` (12) | no |
 | `bfinger keys verify` | (14) | no |
 | `bfinger init` | (16) | no |
-| `bfinger fund` | `-txid` (17); coinbase on a regtest chain you run: `-blocks 101`, `-batch 30`, `-rescan` (18) | no |
+| `bfinger fund` | `-txid`, `-beef`, `-unmined` (17); coinbase on a regtest chain you run: `-blocks 101`, `-batch 30`, `-rescan` (18) | no |
 | `bfinger domain-docs <handle@domain>` | `-host` required, `-key`, `-out bfinger-site` (19) | no |
-| `bfinger create <acct>`, `status [<text>]` | `-set`, `-unset`, `-store`, `-unstore`, `-expires`, `-funding-count 16`, `-funding-sats 1`, `-yes`, `-dry-run` (20, 21) | yes |
+| `bfinger create <acct>`, `status [<text>]` | `-set`, `-unset`, `-store`, `-unstore`, `-private`, `-carrier-key`, `-originator`, `-expires`, `-funding-count 16`, `-funding-sats 1`, `-yes`, `-dry-run` (20, 21) | yes |
 | `bfinger rotate` | the same, and `-successor` (22) | yes |
 | `bfinger retire` | `-confirm RETIRE`, `-yes`, `-dry-run` (23) | yes |
-| `bfinger kill` | `-confirm KILL`, `-yes` (24) | yes |
+| `bfinger kill` | `-confirm KILL`, `-yes`, `-recover` (24) | yes |
 | `bfinger publish -resume` | `-facade` (25) | no |
-| `bfinger doctor` | (27) | no |
-| `bfinger pay <acct\|key> <sats>` | `-yes`, `-dry-run` (28) | yes |
+| `bfinger doctor` | `-backed-up` (27) | no |
+| `bfinger pay <acct\|key> <sats>` | `-yes`, `-dry-run`, `-office`, `-broadcast`, `-m`, `-expires 24h`, `-allow-uncertified` (28) | yes |
+| `bfinger reclaim` | `-yes` (28) | no; puts unclaimed coin back |
+| `bfinger grant <store> <reader>`, `deliver <release>` | `-yes`, `-release-only` (grant), `-reader-data`, `-out`, `-messagebox`, `-office`; grant also `-allow-uncertified`, `-borg-hosts`, `-group-max-age` (21) | yes, the anchor; not `-release-only` or a group release |
+| `bfinger open <delivery>` | the reader's flags, and `-borg-hosts` for a group release (21) | no |
+| `bfinger inbox` | `-messagebox` (21) | no |
+| `bfinger link list \| add \| remove` | the flags of `status` (21) | `add` and `remove`: yes |
 | `bfinger receive <notice.json>` | none (29) | no |
 | `bfinger serve-wallet` | `-listen 127.0.0.1:3301` (30) | no |
 | `bfinger version` | also `-version` | no |
 
 ## Not built
 
-- **A messagebox for payment notices** (BRC-33).
+- **A messagebox for payment notices** (BRC-33). A payment reaches a
+  recipient whose record names a bbox office without one (example 28).
 - **Delegation**, **hooks**, and **host-side charging**.
 - **Watching the fund address.** Coin enters the wallet through `fund
-  -txid` (a mined payment), `receive`, change, and on a regtest chain you
-  run, coinbase from `fund`; a payment
+  -txid` (a mined payment), `fund -beef`, `receive`, `reclaim`, change, and
+  on a regtest chain you run, coinbase from `fund`; a payment
   to the fund address is picked up only when its txid is given to `fund
-  -txid`. Nothing imports a key.
+  -txid` or its BEEF to `fund -beef`. Nothing imports a key.

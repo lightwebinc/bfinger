@@ -28,8 +28,8 @@ type ownSource interface {
 // names and every asset: entry of the chain view that answers spends. A
 // public index (woc:) is never one: what is asked here is whether an
 // output was spent, and the outpoint asked about says whose record is being
-// read, so the question goes only to a node of the reader's own (ruled
-// 2026-12-20, F13). Empty when no node is configured.
+// read, so the question goes only to a node of the reader's own.
+// Empty when no node is configured.
 func (g *global) ownSpends() []ownSource {
 	if g.spends != nil {
 		return g.spends
@@ -67,7 +67,7 @@ const (
 	certNone = "none"
 	// certAbsent is a domain that declares a certifier and an answer that
 	// carries no certificate. Read as certNone until certificates are
-	// issued (O20).
+	// issued.
 	certAbsent = "absent"
 	// certSigned is a certificate that passed BRC-169 section 4.1 checks 1
 	// to 4, whose revocation no node of the reader's own could check.

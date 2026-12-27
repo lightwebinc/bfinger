@@ -28,11 +28,13 @@ The directory is 0700 and every file bfinger writes in it is 0600.
 | `journal/<seq>-<txid>.json` | one entry per transition attempt, written before either leg is sent |
 | `successor/identity.json` | the next identity key, between `rotate` and the transition that promotes it |
 | `identity-prev-<seq>.json` | a promoted predecessor, kept because the wallet still holds outputs locked to its fund key |
-| `payments/<txid>.json` | a payment notice, what a messagebox would carry |
+| `payments/<txid>.json` | a payment notice, what a messagebox would carry; for a payment through a bbox office, the sender's own record of it, which `reclaim` reads |
+| `bbox/` | the state of bbox's publisher, which sends an envelope to an office |
 | `private/<name>.json` | the store key of each private store published from here: what opens it |
 | `carrier-keys/<key>.json` | a key a private store's carriers are published under, kept for the kill switch |
 | `releases/`, `deliveries/` | envelopes `grant` and `deliver` wrote, each for one reader |
 | `anchors/<txid>.json` | each delivery anchor this home mined, with the reader data and the salt that opens its commitment |
+| `borg-groups.json` | the highest epoch seen of each borg group a store was granted to or opened for |
 | `backup.json` | when the home was last recorded as backed up, and a hash of the witness that copy holds (`doctor -backed-up`) |
 | `lock` | empty; the file the home's lock is taken on |
 | `lease` | the host that uses the home ([One host at a time](#one-host-at-a-time)) |
@@ -141,7 +143,9 @@ that needs the witness.
 
 `init` creates the identity; `create`, `status`, `rotate` and `retire` publish
 transitions; `kill` sweeps every funding tree; `publish -resume` re-sends the
-object leg; `fund`, `pay` and `receive` move coin; `domain-docs` writes the
+object leg; `fund`, `pay`, `receive` and `reclaim` move coin; `link` shows
+a unit of another application under the identity; `grant`, `deliver`, `open`
+and `inbox` hand a private store to a reader; `domain-docs` writes the
 domain's two documents; `serve-wallet` serves this home's wallet on loopback;
 `doctor` reports. Flags are in
 [configuration.md](configuration.md#owner-command-flags). Without `-yes` a
@@ -249,6 +253,11 @@ prefix, suffix, txid, output, atomic BEEF). Carry it to the recipient by hand
 (no messagebox yet). `receive` verifies it against the recipient's own header
 source and re-derives the key before adding it
 ([flows.md 18](flows.md#18-brc-29-pay-and-receive)).
+
+When the recipient's record names a bbox office, `pay` sends the payment
+inside an envelope to that office instead and does not broadcast it; the
+recipient takes it with bbox, and `reclaim` puts the coin back if it was not
+taken ([user-guide.md](user-guide.md#10-payments)).
 
 ## Signing
 
