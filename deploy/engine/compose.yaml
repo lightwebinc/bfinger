@@ -17,9 +17,10 @@
 #   HEADER_SOURCES     where block headers come from, comma-separated
 #                      kind=URL, for example
 #                      bulk=https://bulk.example.net/blockheaders,chaintracks=https://headers.example.net/chaintracks/v2
-#                      Kinds: bulk, chaintracks and woc (the WhatsOnChain
-#                      API). At least one chaintracks or woc source keeps
-#                      the tip moving; name several, run by different
+#                      Kinds: bulk, chaintracks, woc (the WhatsOnChain
+#                      API) and teranode (a Teranode node's asset service).
+#                      At least one chaintracks, woc or teranode source
+#                      keeps the tip moving; name several, run by different
 #                      parties. Every header from any source is checked for
 #                      its work.
 #

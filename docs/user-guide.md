@@ -28,8 +28,9 @@ answer. Sections 2 to 7 cover reading, 8 to 10 publishing, with one binary.
   `nonroot`, `linux/amd64` and `linux/arm64`.
 - **With Go** (1.27.2 or later):
   `go install github.com/lightwebinc/bfinger/cmd/bfinger@latest`, or
-  `go build ./cmd/bfinger` in a clone. The only direct dependencies are
-  go-sdk and `github.com/lightwebinc/bcommon`, both pinned.
+  `go build ./cmd/bfinger` in a clone. The direct dependencies are go-sdk
+  and `github.com/lightwebinc/bcommon`, plus bbox and borg for the two
+  features that use them (an office, a group), all pinned.
 
 `bfinger -version` prints the stamped version and answers even when the config
 file is malformed; the `version` subcommand does not.
@@ -83,7 +84,7 @@ One `key = value` per line, `#` for a comment line, nothing else. It is found
 at `-config`, else `$BFINGER_HOME/config`, else
 `$XDG_CONFIG_HOME/bfinger/config`, else `~/.bfinger/config`. Flags beat the
 environment (`BFINGER_` plus the uppercased key), which beats the file, which
-beats the default. The thirty-one keys are in
+beats the default. The thirty-five keys are in
 [configuration.md](configuration.md#keys). What trips people up:
 
 - **A misspelt key is fatal** (exit 2) for every command except `-version`,
@@ -112,7 +113,8 @@ $ bfinger 1bsv@lightweb.net
 ```
 
 **Where flags go.** Global flags (`-config`, `-home`, `-host`, `-header-url`,
-`-known-keys`, `-quorum`, `-private-hosts`, `-timeout`, `-json`, `-v`, `-version`) go before the
+`-known-keys`, `-quorum`, `-private-hosts`, `-timeout`, `-json`, `-v`, `-version`
+and the rest of [the list](configuration.md#global-flags)) go before the
 address or command word. Reader flags work on either side of the address, for
 a lookup and for `verify`: `bfinger -l alice@example.com` equals
 `bfinger alice@example.com -l`. So do the flags of `create`, `status`,
@@ -580,9 +582,11 @@ command collects its proof, then spent like any other. `-unmined refuse`, or
 input.
 
 No wallet yet? BRC-100 wallets such as BSV Desktop or BSV Browser can send to
-the fund address. They do not connect to bfinger: `wallet = wire` needs a
-wallet serving the BRC-100 wallet wire on loopback, which today means
-`bfinger serve-wallet` or [tools/walletd](../tools/walletd/README.md).
+the fund address. To sign with a wallet instead of the home's key file, set
+`wallet = wire` and point `wallet_url` at a wallet on this machine: one
+serving the BRC-100 wallet wire (`http://`, which `bfinger serve-wallet` and
+[tools/walletd](../tools/walletd/README.md) serve), or a desktop wallet's
+JSON interface (`json+http://127.0.0.1:3321`, BSV Desktop).
 
 **Somebody pays you**: `bfinger pay <your identity key> 50000` on their side,
 `bfinger receive notice.json` on yours (section 10).

@@ -221,9 +221,12 @@ carrier when there is one, so the revealed witness can be checked. With
 `-quorum 2` or more, hosts that disagree give `REFUSED-FORK`.
 
 **A payment.** The payer derives a BRC-29 destination from the payee's
-identity key, mints an ordinary P2PKH payment and settles it on the same leg
-as everything else. Nothing about it reaches a topic, a facade or a lookup
-route. The notice the payee needs is a local file, delivered out of band
+identity key and mints an ordinary P2PKH payment. When the payee's record
+names a bbox office, the payment travels inside an encrypted envelope to that
+office, published through the payer's facade, and the payee broadcasts it by
+internalizing it. Otherwise the payer settles it on the same leg as
+everything else, nothing about it reaches a topic, a facade or a lookup
+route, and the notice the payee needs is a local file, delivered out of band
 (BRC-33 messagebox: SEAM).
 
 ## What each flow costs
@@ -285,10 +288,10 @@ own.
 | BRC-26 | Content addressing for media | the `media` sub-store | SEAM |
 | BRC-29 | Payable destination from an identity key | `bcommon/bwallet/derived.go`, `pay`, `receive` | Implemented |
 | BRC-30 | Extended Format on the settlement leg | `bcommon/publish/settle.go` | Implemented |
-| BRC-33 | Message box | private store deliveries: `grant`, `deliver` and `inbox` with `-messagebox` (`internal/messagebox/`) | Implemented for deliveries; a payment notice is still a local file (SEAM) |
+| BRC-33 | Message box | private store deliveries: `grant`, `deliver` and `inbox` with `-messagebox` (`internal/messagebox/`) | Implemented for deliveries; a payment notice is a local file (SEAM), unless the payee's record names a bbox office |
 | BRC-42, BRC-43 | Child keys, protocol and key ids | every derivation | Implemented |
 | BRC-48 | PushDrop | token, carrier and funding outputs | Implemented |
-| BRC-52 | Certificates over a handle resolve answer | `resolve.CheckHandleCertificate`, called by the reader and `pay` (`cmd/bfinger/chaincheck.go`) | Implemented: a served certificate is checked where the domain declares a certifier; none served is reported, not refused |
+| BRC-52 | Certificates over a handle resolve answer | `resolve.CheckHandleCertificate`, called by the reader, `pay` and `grant` (`cmd/bfinger/chaincheck.go`) | Implemented: a served certificate is checked where the domain declares a certifier; none served is reported, not refused |
 | BRC-60 | The non-final device | the carrier's lock time and sequence | Implemented |
 | BRC-62, BRC-95, BRC-96 | BEEF, Atomic BEEF, BEEF V2 | submit guard, every POST, lookup answer decode | Implemented |
 | BRC-68 | Manifest path and domain trust anchor | `bcommon/resolve/manifest.go` | Parsed; the certificate check reads its certifier key |
@@ -319,7 +322,7 @@ Designed, not built: delegation and the `grants` and `media` stores
 two-sided only between bfinger identities); hooks on a verified change; [host-side
 charging](#host-side-charging-a-seam).
 
-Built since: the handle certificate check (a certificate a domain that
+Built: the handle certificate check (a certificate a domain that
 declares a certifier serves must pass BRC-169 section 4.1, and one whose
 revocation outpoint your node shows spent refuses the name as `REFUSED-KEY`;
 an answer with no certificate is reported as `absent` and read as before,

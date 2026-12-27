@@ -16,7 +16,7 @@ host admits and joins, and money moves. The rules are in
 | **F** | the funding tree: one mined transaction whose outputs the carriers spend, one each |
 | **w**, **wc** | the witness, a secret the owner keeps, and `wc = SHA-256(w)`, which the record publishes |
 
-**SEAM** marks what is designed and not built: a messagebox for payment
+**SEAM** marks what is designed and not built: a BRC-33 messagebox for payment
 notices, delegation, the `grants` / `media` sub-stores, hooks, and host-side
 charging.
 Keys, txids, addresses and host names below are illustrative.
@@ -652,6 +652,11 @@ sequenceDiagram
 Nothing about the payment rides the plane. The notice is the only copy of the
 derivation; losing it means the output cannot be added.
 
+When the recipient's record names a bbox office, `pay` does not take this
+path: the payment goes inside an envelope to that office, unbroadcast, and
+the recipient takes it with bbox
+([user-guide.md](user-guide.md#10-payments)).
+
 ## Trust
 
 ### 19. What is trusted
@@ -675,4 +680,5 @@ The reader believes only headers from a configured source (WhatsOnChain on
 the network unless `header_url` says otherwise), each checked for its proof of
 work, and a pin it wrote; never headers from whoever answered the lookup. The pin bounds a domain that starts
 answering a different key. SPV cannot say whether an output is spent, so a
-reader with no host it trusts cannot see a kill (SEAM).
+reader with no host it trusts sees a kill only by asking a node of its own
+(`-kill-check`).

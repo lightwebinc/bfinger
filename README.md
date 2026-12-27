@@ -99,10 +99,11 @@ worked example in the pattern paper
 
 Built and working end to end: the reader (lookups, `verify`, `-watch`,
 `-json`, key pinning), the publisher (`init`, `fund`, `create`, `status`,
-`rotate`, `retire`, `kill`, `pay`, `receive`, `publish -resume`, `doctor`,
-`domain-docs`, `serve-wallet`, `grant`, `deliver`, `open`, `inbox`),
-sub-stores, private stores (a salted root, sealed content, granted to one
-reader at a time and anchored on chain), and the host: the Go module under
+`rotate`, `retire`, `kill`, `pay`, `receive`, `reclaim`, `publish -resume`,
+`doctor`, `domain-docs`, `serve-wallet`, `grant`, `deliver`, `open`, `inbox`,
+`link`), sub-stores, private stores (a salted root, sealed content, granted
+to one reader at a time and anchored on chain, or to a borg group), and the
+host: the Go module under
 `module/`, mounted by overlay-engine. The host to deploy is the Go host
 image, `finger-host:<version>-engine`: overlay-engine with the module and
 the header daemon bheaderd, no database (`deploy/engine`). The two
@@ -113,11 +114,13 @@ Where a domain declares a certifier, a handle certificate the domain serves
 is checked (BRC-52, BRC-169), its revocation through your own node, and a
 lookup can ask your own node whether a record was killed (`-kill-check`).
 
-Designed, not built yet: a messagebox for payment
-notices (bbox, a sibling application; `bfinger pay` writes its notice to a
-local file until it delivers over one), delegation and the named stores it
-writes, host-side charging for lookups, content only a payer can read
-(BRC-369).
+A payment to a record that names its owner's
+[bbox](https://github.com/lightwebinc/bbox) office travels inside an envelope
+to that office; otherwise `bfinger pay` pays on chain and writes a notice to
+a local file for the payer to hand over.
+
+Designed, not built yet: delegation and the named stores it writes, host-side
+charging for lookups, content only a payer can read (BRC-369).
 [docs/architecture.md](docs/architecture.md#seams) lists them all, and
 [docs/overview.md](docs/overview.md#the-seams-left-open) explains the hook
 that makes each possible.
@@ -131,10 +134,13 @@ make docker-build   # the command's image
 make dist           # the release tarballs
 ```
 
-Two direct Go dependencies, both pinned exactly and asserted by `make
+The direct Go dependencies are pinned exactly and asserted by `make
 verify`: [go-sdk](https://github.com/bsv-blockchain/go-sdk) and
 [bcommon](https://github.com/lightwebinc/bcommon), the public library that
-holds bfinger's generic half.
+holds bfinger's generic half, plus two siblings each imported by one file:
+[bbox](https://github.com/lightwebinc/bbox) (a payment or a delivery to an
+office) and [borg](https://github.com/lightwebinc/borg) (a private store
+granted to a group).
 
 ## Security
 

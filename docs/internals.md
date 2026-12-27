@@ -129,6 +129,9 @@ The bcommon packages bfinger imports:
 | `bcommon/nodeapi` | The chain view (`ParseChain`: WhatsOnChain or a node's asset API, every proof checked against the header source) and a node's JSON-RPC under a caller-set request id, each BUMP checked by `bcommon/guard` before the SDK parses it |
 | `bcommon/bwallet` | The embedded BRC-100 wallet (`identity.json`, `wallet.json`), the spendable outputs, `Signer` over any `wallet.Interface`, and the checked import of a funding payment by txid or BEEF |
 | `bcommon/wirewallet` | The BRC-100 wallet wire: `Dial` for `wallet = wire`, `Serve` for `serve-wallet` |
+| `bcommon/jsonwallet` | A desktop wallet's JSON interface, and the one `Open` that picks the wallet's transport from `wallet_url` |
+| `bcommon/homelock` | The home's lock and lease: one command at a time, on one host |
+| `bcommon/groupseal` | The envelope that seals a store key to a borg group's receiving key, for a group release |
 | `bcommon/termsafe` | The filter every value from someone else's record passes before a terminal, behind `-ansi`, `-ascii` and the `body text` refusal |
 | `bcommon/headers` | The chain tracker: a bridge's `/v1` roots, or WhatsOnChain and chaintracks headers checked for proof of work |
 | `bcommon/hostset` | Which host answers: selection, failover, quorum |
@@ -142,9 +145,14 @@ The bcommon packages bfinger imports:
 
 ## Dependencies
 
-Exactly two direct dependencies, asserted by `make deps-check` in CI:
+Two direct dependencies carry bfinger, asserted by `make deps-check` in CI:
 `github.com/bsv-blockchain/go-sdk` at **v1.7.11** and
-`github.com/lightwebinc/bcommon` at a tag. The same check asserts that go.mod
+`github.com/lightwebinc/bcommon` at a tag. Two siblings are direct as well,
+each held by the same check to the one file (and its test) that may import
+it: `github.com/lightwebinc/bbox` in `cmd/bfinger/office.go` (a payment or a
+delivery to an office) and `github.com/lightwebinc/borg` in
+`cmd/bfinger/group.go` (a private store granted to a group), so the reader's
+packages stay on go-sdk and bcommon. The same check asserts that go.mod
 and go.sum are tidy, that no module is replaced, that bcommon's own direct
 requirements (from its go.mod, and from what its linked packages import) are
 exactly go-sdk, and that go-sdk resolves to exactly v1.7.11, since minimal

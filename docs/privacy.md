@@ -127,6 +127,12 @@ fan-out. The one thing that must travel is the notice (derivation and
 outpoint), delivered by any channel; a messagebox (BRC-33) would automate that
 and is also where a third party would start seeing who pays whom.
 
+A payment to a record that names a bbox office is different: `pay` first
+reads the recipient's record, a lookup like any other, and sends the payment
+inside an encrypted envelope to that office through your facade, so the
+hosts that carry the office see an envelope arrive for it.
+`pay -broadcast` pays on chain as above.
+
 ## What stays on your machine
 
 `~/.bfinger/known_keys` lists every address you have looked up, as
@@ -150,4 +156,4 @@ None of these are built.
 | The record is public to every host | Keyed content and conditional key release (BRC-369). A lookup price cannot: every host holds a copy, so only encryption survives copying. Out of scope ([committed-record.md](committed-record.md) section 14.5) |
 | Anyone with your key can trace your tokens | A fresh derivation per transition, at the cost of readers no longer finding your token from your key alone |
 | The subject's domain sees resolutions | Addressing by key (works today), or a resolution cache with a deliberate lifetime (does not exist) |
-| A payment notice is hand delivered | A messagebox (BRC-33), which adds a party who sees the metadata |
+| A payment notice is hand delivered, when the recipient names no bbox office | A messagebox (BRC-33), which adds a party who sees the metadata |

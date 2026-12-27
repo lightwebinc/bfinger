@@ -9,7 +9,7 @@ from the first of:
 4. the built-in default.
 
 An empty environment variable counts as unset, and a flag left at its zero
-value never hides a configured one. Eleven of the thirty-two keys have a global
+value never hides a configured one. Thirteen of the thirty-five keys have a global
 flag; the rest are set only in the file or the environment, which keeps
 credentials such as `rpc_pass`, `arcade_key` and `woc_key` off command lines.
 
@@ -321,11 +321,14 @@ without `-yes` or with `-dry-run` (exit 2).
 | `grant`, `deliver <release>` | `-yes` | `false` | **enables the spend**: mine the delivery's anchor and hand the delivery over; without it the anchor is printed and nothing is sent |
 | `grant`, `deliver <release>` | `-reader-data TEXT` | none | what the anchor commits to about the reader, salted; kept in `anchors/`, never on chain |
 | `grant`, `deliver <release>` | `-out FILE` | under `releases/` or `deliveries/` in the home | where the file goes |
+| `grant <store> borg:HALL:ORIGIN:GROUP`, `open <release>` | `-borg-hosts URL[,URL]` | the `borg_hosts` key | a borg group reader: the borg hosts its organization is read from |
+| `grant <store> borg:HALL:ORIGIN:GROUP` | `-group-max-age BLOCKS` | `0`, the organization's own limit | refuse a group key whose epoch began more than this many blocks ago |
 | `open <delivery> [address]` | the reader flags | | read the store the delivery grants, from the publisher's record |
 | `grant`, `deliver`, `inbox` | `-messagebox URL` | the `messagebox` key | send the delivery to the reader's box; `inbox` takes this identity's deliveries from it |
 | `domain-docs <handle@domain>` | `-host URL` | none, required | the overlay host's https base URL, as readers reach it; no path |
 | `domain-docs <handle@domain>` | `-key HEX` | the home's identity | the identity key the handle resolves to |
 | `domain-docs <handle@domain>` | `-out DIR` | `bfinger-site` | where `manifest.json` and `.well-known/metanet-handles/by-handle/<handle>.json` are written; an existing manifest is updated |
+| `link list`, `link add\|remove <relation> <member>:<unit>` | the flags of `status` | | `add` and `remove` publish an update and send nothing without `-yes`; `list` reads the home ([user guide](user-guide.md#8-publishing-your-own)) |
 | `serve-wallet` | `-listen ADDR` | `127.0.0.1:3301` | must be a loopback address |
 | `init`, `receive <notice>` | none | | each answers `-h` and `help` without doing any work, as `doctor` does |
 
