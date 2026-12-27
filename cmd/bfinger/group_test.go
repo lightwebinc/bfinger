@@ -131,7 +131,7 @@ func (b *teamOrg) ref(what string) string {
 	return "borg:" + b.o.Hall + ":" + hex.EncodeToString(b.o.Origin[:]) + ":" + what
 }
 
-// R12: a private plan granted to a borg group opens for each member of
+// A private plan granted to a borg group opens for each member of
 // the epoch it was sealed to and for nobody else; nothing names a member.
 func TestGrantToABorgGroup(t *testing.T) {
 	e := newE2EHome(t)
