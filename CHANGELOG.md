@@ -9,6 +9,9 @@ until 1.0, a minor release may change the configuration.
 
 - Pins bcommon v0.69.0 (was v0.60.0) and borg v0.17.0 (was v0.16.0), the
   latest releases of both.
+- The TypeScript reference host (`host/Dockerfile`) is built on
+  overlay-blueprints 0.5.2 (was 0.5.1): its GASP sync now completes a graph
+  from a stored parent and never counts a spent sibling output as a coin.
 
 ## 0.16.2 - 2026-12-21
 
